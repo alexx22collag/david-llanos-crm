@@ -25,8 +25,9 @@ Requiere Node.js 24 o superior. Si no existe **.env.local**, copia **.env.exampl
 
 ## Comprobar los accesos
 
-1. Entra con la cuenta de prueba configurada como administrador. Crea una ficha con el correo real de una segunda cuenta de Google que controles.
-2. En la ficha, pulsa **Habilitar acceso e invitar**. Puedes copiar el mensaje o abrir un borrador de correo. En local, el enlace solo abre este ordenador. Para invitar a clientes en otros dispositivos, usa la dirección HTTPS del servidor publicado.
+1. Entra con la cuenta de prueba configurada como administrador. Pulsa **Invitar cliente** (en Inicio o en Clientes) y escribe el nombre y el correo de una segunda cuenta de Google que controles.
+2. Se crea la ficha con el acceso ya habilitado y se abre el mensaje de invitación: puedes copiarlo, abrirlo en Gmail o en tu app de correo. También puedes hacerlo desde la ficha de un cliente existente con **Habilitar acceso e invitar**. En local, el enlace solo abre este ordenador. Para invitar a clientes en otros dispositivos, usa la dirección HTTPS del servidor publicado.
+   - Mientras el cliente OAuth esté en modo de prueba, Google solo deja entrar a los correos añadidos como **usuarios de prueba** en la pantalla de consentimiento (Google Auth Platform → Audiencia). Añade ahí el correo de cada invitado, o publica la app, antes de probar con cuentas distintas del administrador.
 3. En una ventana privada, abre el CRM y entra con la segunda cuenta. Debe aparecer solo su ficha y sus secciones de cliente.
 4. Prueba con otra cuenta que no hayas invitado. Google puede reconocerla, pero el CRM debe indicar que no tiene acceso.
 5. Pulsa **Revocar acceso** desde la ficha del administrador. La cuenta invitada pierde acceso a la API y la ficha conserva sus datos. Las altas y bajas se hacen en el CRM.

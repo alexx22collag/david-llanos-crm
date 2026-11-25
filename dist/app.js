@@ -350,9 +350,9 @@ function render() {
     5: role === 'coach' ? btn('+ Añadir recurso','new-resource','primary') : ''
   }[index] || '';
   const coachView = {
-    home: () => dashboard({ data, ui: coachUi, today: dateKey(new Date()) }),
+    home: () => dashboard({ data, ui: coachUi, today: dateKey(new Date()), signedIn: authMode === 'google' }),
     agenda: agendaPage,
-    clients: () => clientDirectory({ data, ui: coachUi, query: clientQuery, filter: clientFilter }),
+    clients: () => clientDirectory({ data, ui: coachUi, query: clientQuery, filter: clientFilter, signedIn: authMode === 'google' }),
     reviews: () => reviewInbox({ data, ui: coachUi, filter: reviewFilter }),
     profile: () => clientProfile({ client: c, data, ui: coachUi, signedIn: authMode === 'google' })
   }[view];
@@ -449,24 +449,33 @@ function resourceDialog(item) {
     'resource', 'Guardar recurso', item?.id);
 }
 
-function clientDialog(item) {
-  dialog(item ? 'Editar ficha' : 'Nuevo cliente',
+function clientDialog(item, invite = false) {
+  dialog(item ? 'Editar ficha' : invite ? 'Invitar cliente' : 'Nuevo cliente',
+    (invite ? '<p class="full">Se creará su ficha y podrá entrar con la cuenta de Google de este correo. ' +
+      'Después podrás copiar la invitación o abrirla en tu correo.</p><input type="hidden" name="invite" value="1">' : '') +
     field('name', 'Nombre', 'required maxlength="100"', item?.name) +
-    field('email', 'Correo electrónico', 'required type="email" maxlength="200"', item?.email) +
+    field('email', invite ? 'Correo de su cuenta de Google' : 'Correo electrónico', 'required type="email" maxlength="200"', item?.email) +
     area('goal', 'Objetivo', item?.goal, 'maxlength="300"') +
     area('coachNotes', 'Notas privadas del entrenador', item?.coachNotes, 'maxlength="2000"'),
-    'client', item ? 'Guardar ficha' : 'Crear ficha', item?.id);
+    'client', item ? 'Guardar ficha' : invite ? 'Invitar' : 'Crear ficha', item?.id);
 }
 
 function invitationDialog(item) {
   const address = encodeURIComponent(item.email).replace('%40', '@');
+  const subject = 'Tu acceso a David Llanos Coaching';
   const invite = 'Hola, ' + item.name + '.\n\nYa tienes acceso a David Llanos Coaching. Entra en ' +
     location.origin + '/ con la cuenta de Google ' + item.email + '.';
-  const email = 'mailto:' + address + '?subject=' + encodeURIComponent('Tu acceso a David Llanos Coaching') + '&body=' + encodeURIComponent(invite);
+  const email = 'mailto:' + address + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(invite);
+  const gmail = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(item.email) +
+    '&su=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(invite);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   dialog('Compartir invitación', '<div class="full"><p>El acceso está habilitado para <strong>' + esc(item.email) +
-    '</strong>.</p>' + area('message', 'Mensaje de invitación', invite, 'id="event-message" readonly') +
+    '</strong>.</p>' + (local ? '<p class="muted"><strong>Aviso:</strong> este CRM está abierto en tu ordenador (' + esc(location.host) +
+      '), así que ese enlace solo funciona aquí. Para que ' + esc(item.name) + ' entre desde su móvil, el CRM debe estar publicado con HTTPS.</p>' : '') +
+    area('message', 'Mensaje de invitación', invite, 'id="event-message" readonly') +
     '<div class="actions appointment-message">' + btn('Copiar mensaje', 'copy-message') +
-    '<a class="btn primary" href="' + esc(email) + '">Abrir borrador de correo</a></div></div>', 'event-details', '');
+    external('Abrir en Gmail', gmail, 'btn primary') +
+    '<a class="btn" href="' + esc(email) + '">Abrir en otra app de correo</a></div></div>', 'event-details', '');
 }
 
 function historyDialog(week) {
@@ -607,6 +616,9 @@ document.addEventListener('click', async event => {
       break;
     }
     case 'new-client': clientDialog(); break;
+    case 'invite-new':
+      if (role === 'coach' && session) clientDialog(null, true);
+      break;
     case 'edit-client': clientDialog(c); break;
     case 'invite-client':
       if (role === 'coach' && session && (c.accessEnabled || await commit((_, item) => { item.accessEnabled = true; }))) {
@@ -695,6 +707,8 @@ document.addEventListener('submit', async event => {
     return;
   }
   const values = Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]));
+  const inviting = values.invite === '1' && role === 'coach' && Boolean(session);
+  delete values.invite;
   let nextClientId = clientId;
   const kind = form.dataset.form;
   if (kind === 'event-details' || kind === 'history' || form.dataset.saving) return;
@@ -703,6 +717,7 @@ document.addEventListener('submit', async event => {
     switch (kind) {
       case 'client': {
         if (!values.name) throw Error('Escribe el nombre del cliente.');
+        if (session && values.email.toLowerCase() === session.email) throw Error('Ese es el correo del administrador. Usa el de la persona a la que quieres dar acceso.');
         const existing = next.clients.find(item => item.id === form.dataset.id);
         if (next.clients.some(item => item.id !== existing?.id && item.email.toLowerCase() === values.email.toLowerCase())) throw Error('Ya existe una ficha con ese correo.');
         if (existing) {
@@ -712,7 +727,7 @@ document.addEventListener('submit', async event => {
         }
         const week = freshWeek(c?.week.number);
         nextClientId = uid();
-        next.clients.push({id:nextClientId,...values,week,history:[],measurements:[],nutrition:''});
+        next.clients.push({id:nextClientId,...values,week,history:[],measurements:[],nutrition:'',...(inviting ? {accessEnabled:true} : {})});
         break;
       }
       case 'exercise': {
@@ -776,7 +791,8 @@ document.addEventListener('submit', async event => {
     if (kind === 'event') agendaDate = values.date;
     render();
   }
-  notify({client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Semana aprobada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
+  notify(kind === 'client' && inviting ? 'Cliente invitado' : {client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Semana aprobada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
+  if (kind === 'client' && inviting) invitationDialog(client());
 });
 
 function accessScreen(title, message, action = '') {

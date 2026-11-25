@@ -44,7 +44,7 @@ function controls(filters, selected, action, btn) {
   ).join('') + '</div>';
 }
 
-export function dashboard({ data, ui, today }) {
+export function dashboard({ data, ui, today, signedIn = false }) {
   const { btn, esc, longDate, eventItem, progress } = ui;
   const pending = data.clients.filter(client => client.week.status === 'submitted');
   const approved = data.clients.filter(client => client.week.status === 'approved');
@@ -75,7 +75,8 @@ export function dashboard({ data, ui, today }) {
   return '<section class="dashboard-hero"><div class="hero-orbit" aria-hidden="true"></div><div class="hero-intro">' +
     '<p class="hero-date">' + esc(capitalize(longDate(today))) + '</p><h1 tabindex="-1">Inicio</h1>' +
     '<p class="hero-description">Organiza las citas y el seguimiento de tus clientes.</p><div class="actions">' +
-    btn('+ Nueva cita', 'new-event', 'hero-primary') + btn('+ Nuevo cliente', 'new-client', 'hero-secondary') + '</div></div>' +
+    btn('+ Nueva cita', 'new-event', 'hero-primary') + (signedIn ? btn('Invitar cliente', 'invite-new', 'hero-secondary') : '') +
+    btn('+ Nuevo cliente', 'new-client', 'hero-secondary') + '</div></div>' +
     '<div class="hero-metrics" aria-label="Resumen de seguimiento">' + metrics.map(([label, value, hint, view]) => {
       const action = view === 'reviews' ? 'review-filter-view' : 'view';
       const destination = view === 'reviews' ? 'submitted' : view;
@@ -109,9 +110,12 @@ function trainingOverview(data, { btn, esc, initials, progress }) {
     ).join('') || '<p class="muted">El progreso aparecerá cuando asignes una rutina.</p>') + '</div></div></section>';
 }
 
-export function clientDirectory({ data, ui, query, filter }) {
+export function clientDirectory({ data, ui, query, filter, signedIn = false }) {
   const { btn, esc, head } = ui;
-  return head('Gestión de clientes', 'Clientes', 'Consulta las fichas y el estado de cada semana.', btn('+ Nuevo cliente', 'new-client', 'primary')) +
+  const actions = signedIn
+    ? btn('Invitar cliente', 'invite-new', 'primary') + btn('+ Nuevo cliente', 'new-client')
+    : btn('+ Nuevo cliente', 'new-client', 'primary');
+  return head('Gestión de clientes', 'Clientes', 'Consulta las fichas y el estado de cada semana.', actions) +
     '<section class="card glass-panel directory-card"><div class="directory-controls">' +
     '<label class="directory-search">Buscar por nombre o correo<input type="search" id="search" value="' + esc(query) + '" placeholder="Buscar cliente"></label>' +
     controls(directoryFilters, filter, 'client-filter', btn) + '</div><div id="clients">' +
