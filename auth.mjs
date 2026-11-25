@@ -1,4 +1,5 @@
-import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, randomInt, scrypt, timingSafeEqual, verify } from 'node:crypto';
+import { promisify } from 'node:util';
 
 const endpoints = {
   authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -9,6 +10,37 @@ const endpoints = {
 export const normalizeEmail = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
 export const randomToken = () => randomBytes(32).toString('base64url');
 export const tokenHash = value => createHash('sha256').update(value).digest('base64url');
+
+const scryptAsync = promisify(scrypt);
+const scryptCost = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+// Sin caracteres ambiguos (I, O, l, 0, 1) para que se pueda dictar o copiar sin errores.
+const tempAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+
+export async function hashPassword(password) {
+  const salt = randomBytes(16);
+  const key = await scryptAsync(password, salt, 64, scryptCost);
+  return ['scrypt', scryptCost.N, scryptCost.r, scryptCost.p, salt.toString('base64url'), key.toString('base64url')].join('$');
+}
+
+export async function verifyPassword(password, stored) {
+  const [kind, N, r, p, salt, hash] = String(stored ?? '').split('$');
+  if (kind !== 'scrypt' || !salt || !hash || typeof password !== 'string') return false;
+  const expected = Buffer.from(hash, 'base64url');
+  const key = await scryptAsync(password, Buffer.from(salt, 'base64url'), expected.length,
+    { N: Number(N), r: Number(r), p: Number(p), maxmem: scryptCost.maxmem });
+  return key.length === expected.length && timingSafeEqual(key, expected);
+}
+
+export const randomTempPassword = () =>
+  Array.from({ length: 12 }, () => tempAlphabet[randomInt(tempAlphabet.length)]).join('');
+
+export function passwordProblem(password, email = '') {
+  if (typeof password !== 'string' || password.length < 10) return 'La contraseña debe tener al menos 10 caracteres.';
+  if (password.length > 128) return 'La contraseña no puede superar los 128 caracteres.';
+  if (new Set(password).size < 5) return 'Elige una contraseña menos repetitiva.';
+  if (normalizeEmail(email) === password.trim().toLowerCase()) return 'La contraseña no puede ser tu correo.';
+  return null;
+}
 
 export function getAccess(email, clients, adminEmail) {
   const normalized = normalizeEmail(email);

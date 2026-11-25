@@ -65,7 +65,8 @@ export function accountStore(file, adminEmail) {
     'CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK (id=1), data TEXT NOT NULL, revision INTEGER NOT NULL);' +
     'CREATE TABLE IF NOT EXISTS sessions (key TEXT PRIMARY KEY, email TEXT NOT NULL, subject TEXT NOT NULL, expires INTEGER NOT NULL, method TEXT NOT NULL DEFAULT \'google\');' +
     'CREATE TABLE IF NOT EXISTS flows (key TEXT PRIMARY KEY, nonce TEXT NOT NULL, verifier TEXT NOT NULL, expires INTEGER NOT NULL);' +
-    'CREATE TABLE IF NOT EXISTS email_links (key TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, client_id TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL);'
+    'CREATE TABLE IF NOT EXISTS email_links (key TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, client_id TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL);' +
+    'CREATE TABLE IF NOT EXISTS credentials (email TEXT PRIMARY KEY, client_id TEXT UNIQUE NOT NULL, hash TEXT NOT NULL, must_change INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL);'
   );
   if (!db.prepare('PRAGMA table_info(sessions)').all().some(column => column.name === 'method')) {
     db.exec("ALTER TABLE sessions ADD COLUMN method TEXT NOT NULL DEFAULT 'google'");
@@ -77,7 +78,7 @@ export function accountStore(file, adminEmail) {
   };
   function permitted(identity, clients) {
     const access = getAccess(identity.email, clients, adminEmail);
-    if (identity.method === 'email') return access?.role === 'client' ? access : null;
+    if (identity.method === 'email' || identity.method === 'password') return access?.role === 'client' ? access : null;
     if (access?.role !== 'client') return access;
     const member = clients.find(item => item.id === access.clientId);
     return !member.googleSubject || member.googleSubject === identity.subject ? access : null;
@@ -86,7 +87,12 @@ export function accountStore(file, adminEmail) {
     if (!token) return null;
     const identity = db.prepare('SELECT email, subject, method FROM sessions WHERE key=? AND expires>?').get(tokenHash(token), Date.now());
     const current = snapshot();
-    const access = identity && permitted(identity, current.data.clients);
+    let access = identity && permitted(identity, current.data.clients);
+    if (access && identity.method === 'password') {
+      // La sesión por contraseña solo vale mientras exista su credencial; si es temporal, queda limitada a cambiarla.
+      const credential = db.prepare('SELECT must_change FROM credentials WHERE email=? AND client_id=?').get(access.email, access.clientId);
+      access = credential ? (credential.must_change ? { ...access, passwordChange: true } : access) : null;
+    }
     return access ? { ...current, access } : null;
   }
   function view(session) {
@@ -155,11 +161,40 @@ export function accountStore(file, adminEmail) {
     },
     read(token) {
       const session = getSession(token);
+      if (session?.access.passwordChange) return { user: session.access, passwordChange: true, revision: session.revision };
       return session ? view(session) : null;
+    },
+    credential(email) {
+      return db.prepare('SELECT email, client_id, hash, must_change, expires FROM credentials WHERE email=?').get(normalizeEmail(email)) || null;
+    },
+    saveCredential(clientId, email, hash, { mustChange = false, expires = 0 } = {}) {
+      const access = getAccess(email, snapshot().data.clients, adminEmail);
+      if (access?.role !== 'client' || access.clientId !== clientId) return false;
+      db.prepare('DELETE FROM credentials WHERE client_id=? OR email=?').run(clientId, access.email);
+      db.prepare('INSERT INTO credentials VALUES (?, ?, ?, ?, ?, ?)')
+        .run(access.email, clientId, hash, mustChange ? 1 : 0, expires, Date.now());
+      db.prepare("DELETE FROM sessions WHERE email=? AND method='password'").run(access.email);
+      return true;
+    },
+    issuePassword(email, age) {
+      const access = getAccess(email, snapshot().data.clients, adminEmail);
+      if (access?.role !== 'client' || !db.prepare('SELECT 1 FROM credentials WHERE email=? AND client_id=?').get(access.email, access.clientId)) return null;
+      return issueSession({ email: access.email, subject: access.clientId }, age, 'password');
+    },
+    changePassword(token, hash) {
+      const session = getSession(token);
+      const stored = token && db.prepare('SELECT method FROM sessions WHERE key=?').get(tokenHash(token));
+      if (!session || stored?.method !== 'password' || session.access.role !== 'client') return false;
+      const result = db.prepare('UPDATE credentials SET hash=?, must_change=0, expires=0, updated=? WHERE email=? AND client_id=?')
+        .run(hash, Date.now(), session.access.email, session.access.clientId);
+      if (!result.changes) return false;
+      db.prepare('DELETE FROM sessions WHERE email=? AND key<>?').run(session.access.email, tokenHash(token));
+      return true;
     },
     write(token, incoming, expectedRevision) {
       const session = getSession(token);
       if (!session) return { status: 401 };
+      if (session.access.passwordChange) return { status: 403 };
       if (session.revision !== expectedRevision) return { status: 409 };
       const { data, access } = session;
       let next;
@@ -195,6 +230,10 @@ export function accountStore(file, adminEmail) {
         const enabled = new Map(next.clients.filter(item => item.accessEnabled).map(item => [item.id, item.email]));
         for (const link of db.prepare('SELECT key, email, client_id FROM email_links').all()) {
           if (enabled.get(link.client_id) !== link.email) db.prepare('DELETE FROM email_links WHERE key=?').run(link.key);
+        }
+        // Revocar el acceso o cambiar el correo borra la contraseña: al volver a habilitarlo hay que generar otra.
+        for (const row of db.prepare('SELECT email, client_id FROM credentials').all()) {
+          if (enabled.get(row.client_id) !== row.email) db.prepare('DELETE FROM credentials WHERE email=?').run(row.email);
         }
       }
       return result.changes ? { status: 200, ...view({ data: next, access, revision: expectedRevision + 1 }) } : { status: 409 };

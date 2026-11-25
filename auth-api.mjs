@@ -1,4 +1,6 @@
-import { authorizeUrl, exchangeGoogleCode, normalizeEmail } from './auth.mjs';
+import {
+  authorizeUrl, exchangeGoogleCode, hashPassword, normalizeEmail, passwordProblem, randomTempPassword, verifyPassword
+} from './auth.mjs';
 
 const sessionAge = 60 * 60 * 12;
 const maxBody = 5 * 1024 * 1024;
@@ -37,6 +39,35 @@ export function authApi(config, store, { exchange = exchangeGoogleCode, sendLogi
     sendLimits.set(address, entry);
     return true;
   }
+  const failures = new Map();
+  const passwordHits = new Map();
+  const tempPasswordLife = 7 * 24 * 3600 * 1000;
+  let dummyHash;
+  const locked = email => (failures.get(email)?.until ?? 0) > Date.now();
+  function noteFailure(email) {
+    const now = Date.now();
+    for (const [key, value] of failures) if (value.reset <= now) failures.delete(key);
+    if (!failures.has(email) && failures.size >= 5_000) return;
+    const entry = failures.get(email) || { count: 0, until: 0, reset: now + 900_000 };
+    entry.count += 1;
+    if (entry.count >= 8) { entry.until = now + 900_000; entry.reset = entry.until; }
+    failures.set(email, entry);
+  }
+  function passwordRequestsAllowed(address) {
+    const now = Date.now();
+    for (const [key, value] of passwordHits) if (value.expires <= now) passwordHits.delete(key);
+    if (!passwordHits.has(address) && passwordHits.size >= 5_000) return false;
+    const entry = passwordHits.get(address) || { count: 0, expires: now + 600_000 };
+    if (entry.count >= 100) return false;
+    entry.count += 1;
+    passwordHits.set(address, entry);
+    return true;
+  }
+  // Un correo desconocido tarda lo mismo que uno conocido: no se puede averiguar quién tiene cuenta.
+  async function burnTime(password) {
+    dummyHash ??= await hashPassword('tiempo-constante');
+    await verifyPassword(password, dummyHash);
+  }
   return async (req, res, url) => {
     const { pathname } = url;
     const sessionCookie = config?.secure ? '__Host-dl-session' : 'dl-session';
@@ -44,7 +75,7 @@ export function authApi(config, store, { exchange = exchangeGoogleCode, sendLogi
     const token = cookie(req, sessionCookie);
 
     if (pathname === '/api/session' && req.method === 'GET') {
-      return json(res, 200, config ? { mode: 'google', emailLogin: Boolean(sendLogin), ...(store.read(token) || { user: null }) } : { mode: 'demo' });
+      return json(res, 200, config ? { mode: 'google', emailLogin: Boolean(sendLogin), passwordLogin: true, ...(store.read(token) || { user: null }) } : { mode: 'demo' });
     }
     if (!config) return json(res, 404, { error: 'Google no está configurado en este servidor.' });
     if (pathname === '/api/auth/google' && req.method === 'GET') {
@@ -96,6 +127,65 @@ export function authApi(config, store, { exchange = exchangeGoogleCode, sendLogi
       res.setHeader('Set-Cookie', escapeCookie(sessionCookie, newToken, sessionAge, config.secure));
       return json(res, 200, { ok: true });
     }
+    if (req.method === 'POST' && pathname === '/api/auth/password') {
+      if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Formato no permitido.' });
+      let body;
+      try { body = await jsonBody(req, 4096); } catch { return json(res, 400, { error: 'Solicitud no válida.' }); }
+      const email = normalizeEmail(body?.email);
+      const password = typeof body?.password === 'string' ? body.password : '';
+      const invalid = () => json(res, 401, { error: 'Correo o contraseña incorrectos.' });
+      if (!passwordRequestsAllowed(req.socket.remoteAddress) || locked(email)) {
+        return json(res, 429, { error: 'Demasiados intentos. Espera unos minutos y vuelve a probar.' });
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !password || password.length > 128) return invalid();
+      const row = store.credential(email);
+      const valid = row ? await verifyPassword(password, row.hash) : (await burnTime(password), false);
+      if (!valid) { noteFailure(email); return invalid(); }
+      if (row.expires && row.expires < Date.now()) {
+        return json(res, 401, { error: 'La contraseña temporal ha caducado. Pide una nueva a tu entrenador.' });
+      }
+      const newToken = store.issuePassword(email, sessionAge);
+      if (!newToken) { noteFailure(email); return invalid(); }
+      failures.delete(email);
+      store.signOut(token);
+      res.setHeader('Set-Cookie', escapeCookie(sessionCookie, newToken, sessionAge, config.secure));
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && pathname === '/api/auth/password/change') {
+      const me = store.read(token);
+      if (me?.user?.role !== 'client') return json(res, 401, { error: 'Tu acceso ya no está disponible. Vuelve a iniciar sesión.' });
+      if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Formato no permitido.' });
+      let body;
+      try { body = await jsonBody(req, 4096); } catch { return json(res, 400, { error: 'Solicitud no válida.' }); }
+      const next = typeof body?.password === 'string' ? body.password : '';
+      const problem = passwordProblem(next, me.user.email);
+      if (problem) return json(res, 400, { error: problem });
+      const row = store.credential(me.user.email);
+      if (!row) return json(res, 401, { error: 'Tu acceso ya no está disponible. Vuelve a iniciar sesión.' });
+      if (!me.passwordChange && !(await verifyPassword(typeof body?.current === 'string' ? body.current : '', row.hash))) {
+        return json(res, 400, { error: 'La contraseña actual no es correcta.' });
+      }
+      if (await verifyPassword(next, row.hash)) return json(res, 400, { error: 'Elige una contraseña distinta de la actual.' });
+      if (!store.changePassword(token, await hashPassword(next))) {
+        return json(res, 401, { error: 'Tu acceso ya no está disponible. Vuelve a iniciar sesión.' });
+      }
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && pathname === '/api/admin/credentials') {
+      const me = store.read(token);
+      if (me?.user?.role !== 'coach') return json(res, 403, { error: 'Solo el administrador puede generar contraseñas.' });
+      if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Formato no permitido.' });
+      let body;
+      try { body = await jsonBody(req, 2048); } catch { return json(res, 400, { error: 'Solicitud no válida.' }); }
+      const client = me.data.clients.find(item => item.id === body?.clientId);
+      if (!client?.accessEnabled) return json(res, 409, { error: 'Habilita primero el acceso de esta ficha.' });
+      const password = randomTempPassword();
+      const expires = Date.now() + tempPasswordLife;
+      if (!store.saveCredential(client.id, client.email, await hashPassword(password), { mustChange: true, expires })) {
+        return json(res, 409, { error: 'Habilita primero el acceso de esta ficha.' });
+      }
+      return json(res, 200, { password, expires });
+    }
     if (pathname === '/api/logout' && req.method === 'POST') {
       store.signOut(token);
       res.setHeader('Set-Cookie', escapeCookie(sessionCookie, '', 0, config.secure));
@@ -110,6 +200,7 @@ export function authApi(config, store, { exchange = exchangeGoogleCode, sendLogi
         if (result.status === 200) return json(res, 200, result);
         return json(res, result.status, { error: result.status === 409
           ? 'Los datos cambiaron en otra sesión. Vuelve a cargar antes de continuar.'
+          : result.status === 403 ? 'Primero crea tu propia contraseña para continuar.'
           : 'Tu acceso ya no está disponible. Vuelve a iniciar sesión.' });
       } catch (error) {
         return json(res, 400, { error: error.constructor === Error ? error.message : 'No se pudo guardar el registro.' });

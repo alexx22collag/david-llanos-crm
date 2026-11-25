@@ -235,7 +235,8 @@
   .dashboard .calendar-day:active { transform: none; }
 }
 
-.dashboard-shell .sidebar-foot small { display: block; margin-top: 6px; color: #a8aeba; line-height: 1.35; }
+.dashboard-shell .sidebar-foot small { display: block; margin-top: 6px; color: #a8aeba; line-height: 1.35; overflow-wrap: anywhere; }
+.sidebar-foot small { overflow-wrap: anywhere; }
 .dashboard-shell .sidebar-foot strong { color: #e4e4e5; font-size: .85rem; }
 .workspace-icon { position: relative; width: 19px; height: 19px; flex: 0 0 19px; color: currentColor; opacity: .85; }
 .workspace-icon::before, .workspace-icon::after { content: ''; position: absolute; }

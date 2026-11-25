@@ -25,8 +25,8 @@ Requiere Node.js 24 o superior. Si no existe **.env.local**, copia **.env.exampl
 
 ## Comprobar los accesos
 
-1. Entra con la cuenta de prueba configurada como administrador. Pulsa **Invitar cliente** (en Inicio o en Clientes) y escribe el nombre y el correo de una segunda cuenta de Google que controles.
-2. Se crea la ficha con el acceso ya habilitado y se abre el mensaje de invitación: puedes copiarlo, abrirlo en Gmail o en tu app de correo. También puedes hacerlo desde la ficha de un cliente existente con **Habilitar acceso e invitar**. En local, el enlace solo abre este ordenador. Para invitar a clientes en otros dispositivos, usa la dirección HTTPS del servidor publicado.
+1. Entra con la cuenta de prueba configurada como administrador. Pulsa **+ Nuevo cliente** (en Inicio o en Clientes) y escribe el nombre y el correo de una segunda cuenta de Google que controles.
+2. Se crea la ficha con el acceso ya habilitado y se abre el mensaje de invitación, con una **contraseña temporal** que solo se muestra en ese momento: cópialo y envíaselo a la persona (también puedes abrirlo en Gmail o en tu app de correo). Desde la ficha de un cliente existente puedes volver a compartir la invitación (**Compartir invitación**), generar otra contraseña (**Nueva contraseña temporal**) o habilitar el acceso (**Habilitar acceso e invitar**). En local, el enlace solo abre este ordenador. Para invitar a clientes en otros dispositivos, usa la dirección HTTPS del servidor publicado.
    - Mientras el cliente OAuth esté en modo de prueba, Google solo deja entrar a los correos añadidos como **usuarios de prueba** en la pantalla de consentimiento (Google Auth Platform → Audiencia). Añade ahí el correo de cada invitado, o publica la app, antes de probar con cuentas distintas del administrador.
 3. En una ventana privada, abre el CRM y entra con la segunda cuenta. Debe aparecer solo su ficha y sus secciones de cliente.
 4. Prueba con otra cuenta que no hayas invitado. Google puede reconocerla, pero el CRM debe indicar que no tiene acceso.
@@ -43,9 +43,23 @@ El estado de publicación OAuth de Google y los permisos del CRM son independien
 - Hospeda **server.mjs** junto a los archivos de **dist/** en un servidor Node con almacenamiento persistente. Expón HTTPS y conserva **.env.local** fuera de los archivos servidos. Detrás de un proxy puede configurarse **CRM_BIND=0.0.0.0**. Ajusta **PORT** al del servicio. Subir únicamente **dist/** a un alojamiento estático solo publica la demo.
 - El correo de invitación se prepara en la ficha y se envía manualmente. La entrega automática, Google Calendar y Meet requieren sus propias integraciones y permisos.
 
-## Activar el acceso por email
+## Acceso con correo y contraseña
 
-La opción **Continuar con email** permite entrar a clientes invitados sin cuenta de Google. El administrador entra con Google. Para habilitar el envío, añade **RESEND_API_KEY** y **CRM_EMAIL_FROM** en el servidor y reinícialo. Usa un remitente de un dominio verificado. En un piloto local, el enlace usa **CRM_ORIGIN** y solo funciona en el equipo que sirve la app. [Configuración de Resend](https://resend.com/docs/dashboard/domains/introduction)
+Quien no quiera usar Google entra con **Continuar con email**, su correo y la contraseña temporal que le envía el administrador. Al entrar, el sistema le obliga a crear la suya antes de ver ningún dato.
+
+- **Generación:** la contraseña temporal (12 caracteres, sin símbolos ambiguos) se crea en el servidor al dar de alta al cliente o con **Nueva contraseña temporal**. Solo se muestra una vez al administrador. En la base solo se guarda su hash (scrypt), en la tabla **credentials**, separada de los datos del CRM.
+- **Caducidad:** la temporal caduca a los 7 días. La contraseña propia no caduca. Generar una nueva temporal cierra las sesiones por contraseña de esa persona.
+- **Política:** mínimo 10 caracteres, máximo 128, que no sea el correo ni la contraseña actual.
+- **Protección:** tras 8 intentos fallidos con el mismo correo, ese correo queda bloqueado 15 minutos. La respuesta es la misma para un correo sin cuenta que para una contraseña errónea, y el servidor tarda lo mismo en ambos casos.
+- **Revocar el acceso o cambiar el correo** de la ficha borra su contraseña; al volver a habilitarlo hay que generar otra.
+- **Solo clientes:** el administrador entra siempre con Google, nunca con contraseña.
+- **Google sigue disponible:** la persona también puede entrar con su cuenta de Google si es la del mismo correo; el acceso es el mismo.
+- **Envío del mensaje:** de momento se copia y se envía a mano. Una contraseña enviada por mensajería es tan segura como ese canal; por eso es temporal y obliga a cambiarla.
+- **Pruebas:** **npm test** cubre la contraseña temporal, el cambio obligatorio, la caducidad, el bloqueo, la revocación y que el administrador no pueda entrar por contraseña.
+
+## Activar el enlace por email
+
+La opción **Prefiero recibir un enlace por correo** (solo visible si el envío está configurado) permite entrar a clientes invitados sin contraseña ni cuenta de Google. El administrador entra con Google. Para habilitar el envío, añade **RESEND_API_KEY** y **CRM_EMAIL_FROM** en el servidor y reinícialo. Usa un remitente de un dominio verificado. En un piloto local, el enlace usa **CRM_ORIGIN** y solo funciona en el equipo que sirve la app. [Configuración de Resend](https://resend.com/docs/dashboard/domains/introduction)
 
 El enlace dura quince minutos y es de un solo uso. La pantalla solicita una confirmación antes de canjearlo. El sistema solo genera enlaces para fichas habilitadas y no revela si un correo tiene acceso en la respuesta web.
 

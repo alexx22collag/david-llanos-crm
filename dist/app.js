@@ -350,9 +350,9 @@ function render() {
     5: role === 'coach' ? btn('+ Añadir recurso','new-resource','primary') : ''
   }[index] || '';
   const coachView = {
-    home: () => dashboard({ data, ui: coachUi, today: dateKey(new Date()), signedIn: authMode === 'google' }),
+    home: () => dashboard({ data, ui: coachUi, today: dateKey(new Date()) }),
     agenda: agendaPage,
-    clients: () => clientDirectory({ data, ui: coachUi, query: clientQuery, filter: clientFilter, signedIn: authMode === 'google' }),
+    clients: () => clientDirectory({ data, ui: coachUi, query: clientQuery, filter: clientFilter }),
     reviews: () => reviewInbox({ data, ui: coachUi, filter: reviewFilter }),
     profile: () => clientProfile({ client: c, data, ui: coachUi, signedIn: authMode === 'google' })
   }[view];
@@ -450,32 +450,60 @@ function resourceDialog(item) {
 }
 
 function clientDialog(item, invite = false) {
-  dialog(item ? 'Editar ficha' : invite ? 'Invitar cliente' : 'Nuevo cliente',
-    (invite ? '<p class="full">Se creará su ficha y podrá entrar con la cuenta de Google de este correo. ' +
-      'Después podrás copiar la invitación o abrirla en tu correo.</p><input type="hidden" name="invite" value="1">' : '') +
+  dialog(item ? 'Editar ficha' : 'Nuevo cliente',
+    (invite ? '<p class="full">Al crearlo se habilita su acceso y se genera la invitación con una contraseña temporal. ' +
+      'Podrá entrar con ese correo y contraseña (la cambiará al entrar) o con Google si usa ese mismo correo.</p>' +
+      '<input type="hidden" name="invite" value="1">' : '') +
     field('name', 'Nombre', 'required maxlength="100"', item?.name) +
-    field('email', invite ? 'Correo de su cuenta de Google' : 'Correo electrónico', 'required type="email" maxlength="200"', item?.email) +
+    field('email', 'Correo electrónico', 'required type="email" maxlength="200"', item?.email) +
     area('goal', 'Objetivo', item?.goal, 'maxlength="300"') +
     area('coachNotes', 'Notas privadas del entrenador', item?.coachNotes, 'maxlength="2000"'),
-    'client', item ? 'Guardar ficha' : invite ? 'Invitar' : 'Crear ficha', item?.id);
+    'client', item ? 'Guardar ficha' : invite ? 'Crear e invitar' : 'Crear ficha', item?.id);
 }
 
-function invitationDialog(item) {
+function invitationDialog(item, credential = null) {
   const address = encodeURIComponent(item.email).replace('%40', '@');
   const subject = 'Tu acceso a David Llanos Coaching';
-  const invite = 'Hola, ' + item.name + '.\n\nYa tienes acceso a David Llanos Coaching. Entra en ' +
-    location.origin + '/ con la cuenta de Google ' + item.email + '.';
+  const invite = credential
+    ? 'Hola, ' + item.name + '.\n\nYa tienes acceso a David Llanos Coaching.\n\nEntra en ' + location.origin + '/ con:\n' +
+      '· Correo: ' + item.email + '\n· Contraseña temporal: ' + credential.password + '\n\n' +
+      'Al entrar te pedirá crear tu propia contraseña. La temporal caduca el ' + date(new Date(credential.expires).toISOString()) + '.\n' +
+      'Si prefieres usar Google, también puedes entrar con la cuenta de Google de ' + item.email + '.'
+    : 'Hola, ' + item.name + '.\n\nYa tienes acceso a David Llanos Coaching. Entra en ' + location.origin + '/ con tu correo ' +
+      item.email + ' (con tu contraseña, o con Google si usas ese correo).';
   const email = 'mailto:' + address + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(invite);
   const gmail = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(item.email) +
     '&su=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(invite);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   dialog('Compartir invitación', '<div class="full"><p>El acceso está habilitado para <strong>' + esc(item.email) +
-    '</strong>.</p>' + (local ? '<p class="muted"><strong>Aviso:</strong> este CRM está abierto en tu ordenador (' + esc(location.host) +
+    '</strong>.</p>' + (credential ? '<p class="muted"><strong>Importante:</strong> la contraseña temporal solo se muestra ahora. ' +
+      'Cópiala en el mensaje y envíasela a la persona; si se pierde, genera otra.</p>' : '') +
+    (local ? '<p class="muted"><strong>Aviso:</strong> este CRM está abierto en tu ordenador (' + esc(location.host) +
       '), así que ese enlace solo funciona aquí. Para que ' + esc(item.name) + ' entre desde su móvil, el CRM debe estar publicado con HTTPS.</p>' : '') +
     area('message', 'Mensaje de invitación', invite, 'id="event-message" readonly') +
     '<div class="actions appointment-message">' + btn('Copiar mensaje', 'copy-message') +
     external('Abrir en Gmail', gmail, 'btn primary') +
-    '<a class="btn" href="' + esc(email) + '">Abrir en otra app de correo</a></div></div>', 'event-details', '');
+    '<a class="btn" href="' + esc(email) + '">Abrir en otra app de correo</a>' +
+    (credential ? '' : btn('Generar contraseña temporal', 'reset-password')) + '</div></div>', 'event-details', '');
+}
+
+async function issueCredential(item) {
+  try {
+    const response = await fetch('/api/admin/credentials', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clientId: item.id }), signal: AbortSignal.timeout(15_000)
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    return result;
+  } catch (error) {
+    notify(error.message || 'No se pudo generar la contraseña temporal.');
+    return null;
+  }
+}
+
+async function showInvitation(item) {
+  invitationDialog(item, await issueCredential(item));
 }
 
 function historyDialog(week) {
@@ -530,6 +558,9 @@ document.addEventListener('click', async event => {
   switch (action) {
     case 'email-login':
       showEmailLogin();
+      break;
+    case 'email-link':
+      showEmailLinkRequest();
       break;
     case 'login-options':
       emailLoginToken = '';
@@ -615,15 +646,16 @@ document.addEventListener('click', async event => {
       [...app.querySelectorAll('[data-action="day"]')].find(el => el.dataset.value === value)?.focus();
       break;
     }
-    case 'new-client': clientDialog(); break;
-    case 'invite-new':
-      if (role === 'coach' && session) clientDialog(null, true);
-      break;
+    case 'new-client': clientDialog(null, role === 'coach' && Boolean(session)); break;
     case 'edit-client': clientDialog(c); break;
     case 'invite-client':
-      if (role === 'coach' && session && (c.accessEnabled || await commit((_, item) => { item.accessEnabled = true; }))) {
+    case 'reset-password':
+      if (role === 'coach' && session) {
+        const enabling = !c.accessEnabled;
+        if (enabling && !(await commit((_, item) => { item.accessEnabled = true; }))) break;
         render();
-        invitationDialog(client());
+        if (enabling || action === 'reset-password') await showInvitation(client());
+        else invitationDialog(client());
       }
       break;
     case 'revoke-access':
@@ -702,6 +734,10 @@ document.addEventListener('submit', async event => {
   const form = event.target;
   if (!form.dataset.form) return;
   event.preventDefault();
+  if (form.dataset.form === 'password-login' || form.dataset.form === 'password-change') {
+    await submitPasswordForm(form);
+    return;
+  }
   if (form.dataset.form === 'request-email' || form.dataset.form === 'confirm-email') {
     await submitEmailLogin(form);
     return;
@@ -792,7 +828,7 @@ document.addEventListener('submit', async event => {
     render();
   }
   notify(kind === 'client' && inviting ? 'Cliente invitado' : {client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Semana aprobada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
-  if (kind === 'client' && inviting) invitationDialog(client());
+  if (kind === 'client' && inviting) await showInvitation(client());
 });
 
 function accessScreen(title, message, action = '') {
@@ -812,8 +848,54 @@ function showLogin(message = 'Accede a tu rutina, tus revisiones y el seguimient
 
 function showEmailLogin() {
   const back = btn('Volver a las opciones de acceso', 'login-options', 'access-back');
+  accessScreen('Entra con tu correo', 'Usa el correo y la contraseña que te dio tu entrenador.',
+    '<form class="email-login-form" data-form="password-login"><label>Correo electrónico' +
+    '<input name="email" required type="email" maxlength="254" autocomplete="username" inputmode="email" autocapitalize="none" placeholder="tu@correo.com"></label>' +
+    '<label>Contraseña<input name="password" required type="password" maxlength="128" autocomplete="current-password"></label>' +
+    '<p class="access-feedback" role="status"></p><button class="btn access-commit">Entrar</button></form>' +
+    (emailLoginEnabled ? btn('Prefiero recibir un enlace por correo', 'email-link', 'access-back') : '') + back);
+  app.querySelector('#access-title').focus({ preventScroll: true });
+}
+
+function showPasswordChange() {
+  accessScreen('Crea tu contraseña', 'Entraste con una contraseña temporal. Elige la tuya para continuar (mínimo 10 caracteres).',
+    '<form class="email-login-form" data-form="password-change">' +
+    '<label>Nueva contraseña<input name="password" required type="password" minlength="10" maxlength="128" autocomplete="new-password"></label>' +
+    '<label>Repite la contraseña<input name="repeat" required type="password" minlength="10" maxlength="128" autocomplete="new-password"></label>' +
+    '<p class="access-feedback" role="status"></p><button class="btn access-commit">Guardar y entrar</button></form>' +
+    btn('Salir', 'sign-out', 'access-back'));
+  app.querySelector('#access-title').focus({ preventScroll: true });
+}
+
+async function submitPasswordForm(form) {
+  const button = form.querySelector('button');
+  const feedback = form.querySelector('[role="status"]');
+  if (button.disabled) return;
+  const values = Object.fromEntries(new FormData(form));
+  const changing = form.dataset.form === 'password-change';
+  if (changing && values.password !== values.repeat) {
+    feedback.textContent = 'Las contraseñas no coinciden.';
+    return;
+  }
+  button.disabled = true;
+  try {
+    const response = await fetch(changing ? '/api/auth/password/change' : '/api/auth/password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15_000),
+      body: JSON.stringify(changing ? { password: values.password } : { email: values.email, password: values.password })
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    location.reload();
+  } catch (error) {
+    feedback.textContent = error.message || 'No se pudo completar el acceso. Vuelve a intentarlo.';
+    button.disabled = false;
+  }
+}
+
+function showEmailLinkRequest() {
+  const back = btn('Volver a las opciones de acceso', 'login-options', 'access-back');
   if (!emailLoginEnabled) {
-    accessScreen('Continúa con email', 'El envío de enlaces por correo todavía no está habilitado. Si tienes cuenta de Google, puedes usarla para entrar.', back);
+    accessScreen('Recibe un enlace', 'El envío de enlaces por correo todavía no está habilitado.', back);
   } else {
     accessScreen('Continúa con email', 'Te enviaremos un enlace si tu correo tiene acceso.', 
       '<form class="email-login-form" data-form="request-email"><label>Correo electrónico' +
@@ -890,6 +972,10 @@ async function start() {
         }[outcome];
         if (outcome) history.replaceState(null, '', location.pathname);
         showLogin(message);
+        return;
+      }
+      if (result.passwordChange) {
+        showPasswordChange();
         return;
       }
       data = result.data;
