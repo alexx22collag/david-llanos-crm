@@ -75,7 +75,15 @@ export function authApi(config, store, { exchange = exchangeGoogleCode, sendLogi
     const token = cookie(req, sessionCookie);
 
     if (pathname === '/api/session' && req.method === 'GET') {
-      return json(res, 200, config ? { mode: config.mode || 'google', googleLogin: config.googleLogin !== false, emailLogin: Boolean(sendLogin), passwordLogin: true, ...(await store.read(token) || { user: null }) } : { mode: 'demo' });
+      const since = url.searchParams.get('since');
+      if (config && since !== null && store.unchanged && await store.unchanged(token, since)) {
+        return res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+      }
+      const opened = config ? await store.read(token) : null;
+      if (opened && !opened.passwordChange && since === String(opened.revision)) {
+        return res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+      }
+      return json(res, 200, config ? { mode: config.mode || 'google', googleLogin: config.googleLogin !== false, emailLogin: Boolean(sendLogin), passwordLogin: true, ...(opened || { user: null }) } : { mode: 'demo' });
     }
     if (!config) return json(res, 404, { error: 'Google no está configurado en este servidor.' });
     if (config.googleLogin === false && pathname.startsWith('/api/auth/google')) {

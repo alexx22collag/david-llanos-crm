@@ -4,7 +4,7 @@ import {
   sections, uid, freshWeek, seed, submitWeek, returnWeek, archiveWeek,
   createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate
 } from './model.js';
-import { dateKey, localDate, monthDays, shiftMonth, eventTypes, webLink, eventCalendar, eventMessage } from './agenda.js';
+import { dateKey, localDate, monthDays, shiftMonth, eventTypes, webLink, eventCalendar, eventMessage, postponeReview, reviewForClient } from './agenda.js';
 import { dashboard, clientDirectory, directoryRows, reviewInbox, clientProfile, appointmentStatus } from './coach.js';
 
 const key = 'david-llanos-crm-v1';
@@ -35,6 +35,11 @@ let videoGroup = '';
 let session = null;
 let revision = 0;
 let pendingSave = Promise.resolve();
+let stateWrites = 0;
+let liveRefresh = false;
+let liveAgenda;
+let noticesOpen = false;
+const dirtyForms = new WeakSet();
 const unsavedSeries = new Map();
 let emailLoginEnabled = false;
 let googleLoginEnabled = true;
@@ -89,6 +94,7 @@ function toggleRest(exercise) {
   updateRest();
 }
 async function persist(change, selectedId, retry = false) {
+  stateWrites++;
   const next = structuredClone(data);
   try {
     change(next, next.clients.find(c => c.id === selectedId));
@@ -111,6 +117,7 @@ async function persist(change, selectedId, retry = false) {
       }
       if (!response.ok) throw Error(result.error);
       data = result.data;
+      liveAgenda = undefined;
       revision = result.revision;
     } else {
       localStorage.setItem(key, JSON.stringify(next));
@@ -120,6 +127,8 @@ async function persist(change, selectedId, retry = false) {
   } catch (error) {
     notify(error.name === 'QuotaExceededError' ? 'No queda espacio para guardar en este dispositivo.' : error.message);
     return false;
+  } finally {
+    stateWrites--;
   }
 }
 function commit(change, { retry = false } = {}) {
@@ -143,7 +152,7 @@ function head(kicker, title, text, actions = '') {
 const brandLockup = '<img class="brand-lockup" src="./david-llanos-lockup.jpg" alt="David Llanos Coaching" width="1040" height="484">';
 const stat = (label, value, hint) => '<div class="stat"><div class="label">'+label+'</div><div class="value">'+value+'</div><div class="hint">'+hint+'</div></div>';
 function agendaPage() {
-  return head('Calendario del entrenador', 'Agenda', 'Programa llamadas y revisiones para tus clientes.', btn('+ Nueva cita', 'new-event', 'primary')) +
+  return head('Calendario del entrenador', 'Agenda', 'Programa llamadas y revisiones para tus clientes.', btn('Programar revisiones','schedule-reviews') + btn('+ Nueva cita', 'new-event', 'primary')) +
     '<div class="agenda-toolbar"><label>Mostrar <select id="agenda-filter">' +
     [['all', 'Todas las citas'], ['call', 'Llamadas'], ['review', 'Revisiones']].map(([value, label]) =>
       '<option value="' + value + '"' + (agendaFilter === value ? ' selected' : '') + '>' + label + '</option>').join('') +
@@ -321,6 +330,19 @@ function reviewDecisions(week) {
     '<button class="btn primary">Guardar revisión y abrir siguiente semana</button></div></form>';
 }
 
+function reviewSchedule(client) {
+  const item = reviewForClient(data.agenda, client);
+  return '<section class="card"><h2>Fecha de revisión</h2>' +
+    (item ? '<p>' + longDate(item.date) + ' · ' + esc(item.time) + '</p>' :
+      '<p class="muted">Todavía sin fecha.</p>') +
+    (role === 'coach' ? '<div class="actions">' +
+      btn(item ? 'Cambiar fecha' : 'Programar revisión','schedule-reviews','',client.id) +
+      (item && client.week.status === 'active' ? postponeButtons(item.id) : '') + '</div>' : '') + '</section>';
+}
+function postponeButtons(id) {
+  return btn('Aplazar 1 día','postpone-review','',id + ':1') + btn('Aplazar 2 días','postpone-review','',id + ':2');
+}
+
 function review(c) {
   const w = c.week;
   const editable = role === 'client' && w.status === 'active';
@@ -336,7 +358,7 @@ function review(c) {
       (role === 'coach' && w.status === 'approved' ? '<div class="actions">'+btn('Archivar y abrir nueva semana','archive','primary')+'</div>' : ''))+'</section>'+
     '<section class="card"><h2>Registro de entrenamiento</h2><p class="muted">'+weeklyProgress(w).text+'</p>'+
     (role === 'coach' && w.status === 'submitted' ? reviewDecisions(w) : (workoutLog(w) || empty('Semana sin ejercicios.')))+'</section></div>'+
-    '<aside><section class="card"><h2>Historial</h2>'+(c.history.map((h,index) => '<button class="history" data-action="history" data-value="'+index+'"><strong>Semana '+h.number+'</strong><span class="muted">'+date(h.archivedAt)+'</span></button>').join('') || '<p class="muted">Las semanas archivadas aparecerán aquí.</p>')+'</section></aside></div>';
+    '<aside>' + reviewSchedule(c) + '<section class="card"><h2>Historial</h2>'+(c.history.map((h,index) => '<button class="history" data-action="history" data-value="'+index+'"><strong>Semana '+h.number+'</strong><span class="muted">'+date(h.archivedAt)+'</span></button>').join('') || '<p class="muted">Las semanas archivadas aparecerán aquí.</p>')+'</section></aside></div>';
 }
 function readReview(w) {
   const {energy,sleep,adherence,notes} = w.wellbeing;
@@ -514,7 +536,7 @@ function render() {
     : sections.map(navButton).join('') + navButton('Mi plan', '6', view === '6');
   const breadcrumb = isManagement ? coachPages[view] : isProfile ? esc(c.name) :
     (inClient ? esc(c.name) + ' / ' : '') + (sections[index] || 'Mi plan');
-  const account = session ? '<span class="account-role">' + (role === 'coach' ? 'Administrador' : 'Cliente') + '</span>' +
+  const account = session ? (role === 'client' ? '<div class="notice-center" data-notice-center>' + noticeCenter() + '</div>' : '') + '<span class="account-role">' + (role === 'coach' ? 'Administrador' : 'Cliente') + '</span>' +
     btn('Salir', 'sign-out') : '<select aria-label="Vista de demostración" id="role"><option value="coach" '+(role==='coach'?'selected':'')+'>Vista entrenador</option><option value="client" '+(role==='client'?'selected':'')+'>Vista cliente</option></select>';
   app.innerHTML = '<div class="shell' + (role === 'coach' ? ' dashboard-shell' : '') + '"><aside class="sidebar"><div class="brand">' + brandLockup + '</div><div class="mobile-brand">' + brandLockup + '</div>'+
     '<p class="nav-label">SEGUIMIENTO</p><nav class="nav" aria-label="Secciones">'+navigation+'</nav><div class="sidebar-foot"><strong>David Llanos · Coaching</strong><small>'+
@@ -540,20 +562,20 @@ function dialog(title, body, kind, label = 'Guardar', id = '') {
 }
 function exerciseDialog(id) {
   const e = client().week.exercises.find(item => item.id === id);
-  dialog(e?'Editar ejercicio':'Añadir ejercicio', exerciseFields(e, day || client().week.exercises[0]?.day),
+  dialog(e?'Editar ejercicio':'Añadir ejercicio', exerciseFields(e, day || client().week.exercises[0]?.day, Boolean(e)),
     'exercise','Guardar ejercicio',e?.id);
 }
 function catalogOptions(group) {
   return [['','Elegir ejercicio'], ...catalog().filter(item => !group || item.group === group)
     .sort((a,b) => a.name.localeCompare(b.name,'es')).map(item => [item.id,item.name])];
 }
-function exerciseFields(e, defaultDay) {
+function exerciseFields(e, defaultDay, lockIdentity = false) {
   const selected = catalog().find(item => item.id === e?.exerciseId && item.name === e.name);
   const group = selected?.group || e?.muscleGroup || '';
-  return selectField('exerciseGroup','Filtrar por grupo muscular',[['','Todos'],...muscleGroups.map(item => [item,item])],group) +
-    selectField('catalogExercise','Elegir del catálogo',catalogOptions(group),selected?.id) +
+  return (lockIdentity ? '' : selectField('exerciseGroup','Filtrar por grupo muscular',[['','Todos'],...muscleGroups.map(item => [item,item])],group) +
+    selectField('catalogExercise','Elegir del catálogo',catalogOptions(group),selected?.id)) +
     field('day','Día','required maxlength="80" placeholder="Día 1 · Tren inferior"',e?.day || defaultDay)+
-    field('name','Ejercicio','required maxlength="100"',e?.name)+
+    field('name','Ejercicio',lockIdentity ? 'readonly' : 'required maxlength="100"',e?.name)+
     field('setCount','Número de series','required type="number" min="1" max="'+maxSets+'" step="1" inputmode="numeric"',e?.sets?.length ?? e?.setCount ?? 3)+
     field('targetReps','Repeticiones objetivo por serie','required maxlength="40" placeholder="10 o 8–12"',e?.targetReps)+
     field('restSeconds','Descanso (segundos)','type="number" min="0" max="3600" step="1" inputmode="numeric"',e?.restSeconds || '')+
@@ -572,6 +594,19 @@ function exercisePlan(values, existing) {
     exerciseId: item?.id || '', muscleGroup: item?.group || ''
   };
 }
+function scheduleReviewsDialog(id) {
+  const member = data.clients.find(item => item.id === id);
+  const entry = member && reviewForClient(data.agenda, member);
+  if (!data.clients.length) { notify('Añade un cliente para programar revisiones.'); return; }
+  dialog('Programar revisiones',
+    (member ? field('owner','', 'type="hidden"', member.id) + '<p class="full">' + esc(member.name) + '</p>' :
+      selectField('owner','Clientes',[['all','Todos los clientes'],...data.clients.map(item => [item.id,item.name])])) +
+    field('date','Día de revisión','required type="date" min="' + dateKey(new Date()) + '"',entry?.date >= dateKey(new Date()) ? entry.date : dateKey(new Date())) +
+    field('time','Hora de inicio','required type="time"',entry?.time || '17:00') +
+    '<p class="full muted">Puedes aplazar después la revisión de cada cliente por separado.</p>',
+    'schedule-reviews','Guardar fecha');
+}
+
 function eventDialog(entry) {
   dialog(entry ? 'Editar cita' : 'Nueva cita',
     selectField('type', 'Tipo', Object.entries(eventTypes), entry?.type) +
@@ -600,6 +635,7 @@ function eventDetails(entry) {
     (!entry.cancelled ? btn(entry.completed ? 'Reabrir cita' : 'Marcar realizada', 'complete-event', '', id) : '') +
     (!entry.cancelled && !entry.completed ? btn('Añadir a mi calendario', 'export-event', '', id) + external('Abrir enlace', entry.link) : '') +
     (entry.type === 'review' && !entry.cancelled ? btn('Ver revisión semanal', 'open-review', '', assigned.id) : '') +
+    (entry.type === 'review' && !entry.cancelled && !entry.completed && assigned.week.status === 'active' ? postponeButtons(id) : '') +
     '</div>' +
     (!entry.cancelled && !entry.completed ? '<div class="appointment-message">' + area('message', 'Mensaje para el cliente', message, 'id="event-message" readonly') +
       '<div class="actions">' + btn('Copiar mensaje', 'copy-message', '', id) +
@@ -766,6 +802,14 @@ document.addEventListener('click', async event => {
         location.reload();
       } catch (error) { notify(error.message); }
       break;
+    case 'read-notices': {
+      const entries = currentNotices();
+      const read = [...new Set([...readNoticeKeys(), ...entries.map(noticeKey)])].slice(-300);
+      try { localStorage.setItem(noticeStorageKey(), JSON.stringify(read)); } catch {}
+      noticesOpen = true;
+      refreshNotices();
+      break;
+    }
     case 'view':
       if (role === 'coach' || [...sections.keys()].map(String).includes(value) || value === '6') navigate(value);
       break;
@@ -860,6 +904,30 @@ document.addEventListener('click', async event => {
         '<p class="full">La cuenta de ' + esc(c.name) + ' perderá acceso. Su ficha y el historial seguirán guardados.</p>',
         'revoke-access', 'Revocar acceso');
       break;
+    case 'schedule-reviews':
+      if (role === 'coach') scheduleReviewsDialog(value);
+      break;
+    case 'postpone-review': {
+      if (role !== 'coach') break;
+      const [id, days] = value.split(':');
+      if (!['1','2'].includes(days)) break;
+      let nextDate;
+      const saved = await commit(next => {
+        const entry = next.agenda.find(item => item.id === id && item.type === 'review' && !item.completed && !item.cancelled);
+        const owner = next.clients.find(item => item.id === entry?.clientId);
+        if (!entry || owner?.week.status !== 'active') throw Error('Esta revisión ya no puede aplazarse.');
+        nextDate = postponeReview(entry.date, Number(days), dateKey(new Date()));
+        entry.date = nextDate;
+        entry.updatedAt = new Date().toISOString();
+      }, { retry: true });
+      if (saved) {
+        if (modal.open) modal.close();
+        if (view === 'agenda') agendaDate = nextDate;
+        render();
+        notify('Revisión aplazada al ' + longDate(nextDate));
+      }
+      break;
+    }
     case 'return-week':
       dialog('Pedir corrección', area('reason', '¿Qué debe corregir el cliente?', '', 'required maxlength="1500"'), 'return-week', 'Devolver semana');
       break;
@@ -1036,6 +1104,7 @@ async function saveSeries(key, edit) {
 
 document.addEventListener('input', async event => {
   const el = event.target;
+  if (el.form?.dataset.form) dirtyForms.add(el.form);
   if (el.id === 'search') {
     clientQuery = el.value;
     document.querySelector('#clients').innerHTML = directoryRows(data, coachUi, clientQuery, clientFilter);
@@ -1054,6 +1123,7 @@ document.addEventListener('input', async event => {
 });
 document.addEventListener('change', event => {
   const field = event.target;
+  if (field.form?.dataset.form) dirtyForms.add(field.form);
   if (field.name === 'catalog-group') {
     catalogGroup = field.value;
     render();
@@ -1206,8 +1276,21 @@ document.addEventListener('submit', async event => {
         const index = c.week.exercises.findIndex(item => item.id === form.dataset.id);
         const existing = c.week.exercises[index];
         const plan = exercisePlan(values, existing);
+        if (existing) Object.assign(plan, { name: existing.name, exerciseId: existing.exerciseId ?? '', muscleGroup: existing.muscleGroup ?? '' });
         if (existing) c.week.exercises[index] = updateExercise(existing, plan);
         else c.week.exercises.push(createExercise(plan));
+        break;
+      }
+      case 'schedule-reviews': {
+        if (role !== 'coach') throw Error('Solo el entrenador puede programar revisiones.');
+        const members = next.clients.filter(item => values.owner === 'all' || item.id === values.owner);
+        if (!members.length) throw Error('Selecciona un cliente.');
+        for (const member of members) {
+          const existing = reviewForClient(next.agenda, member);
+          const timing = { date: values.date, time: values.time, reviewWeek: member.week.number, updatedAt: new Date().toISOString() };
+          if (existing) Object.assign(existing, timing);
+          else next.agenda.push({ id: uid(), type: 'review', clientId: member.id, duration: 30, reminder: 15, link: '', notes: '', ...timing });
+        }
         break;
       }
       case 'event': {
@@ -1215,7 +1298,9 @@ document.addEventListener('submit', async event => {
         const index = next.agenda.findIndex(item => item.id === form.dataset.id);
         const entry = {
           ...next.agenda[index], ...values, id: next.agenda[index]?.id || uid(),
-          link: webLink(values.link), duration: Number(values.duration), reminder: Number(values.reminder)
+          link: webLink(values.link), duration: Number(values.duration), reminder: Number(values.reminder),
+          reviewWeek: values.type === 'review' ? next.clients.find(item => item.id === values.clientId)?.week.number : null,
+          updatedAt: new Date().toISOString()
         };
         if (index === -1) next.agenda.push(entry);
         else next.agenda[index] = entry;
@@ -1269,12 +1354,13 @@ document.addEventListener('submit', async event => {
         submitWeek(c);
         break;
       case 'approve':
+        completeReviewEvents(next, c);
         finishReview(c, values.feedback, new Map(c.week.exercises.map(e =>
           [e.id, { action: values['decision-' + e.id], target: values['target-' + e.id] }])));
         break;
       case 'return-week': returnWeek(c,values.reason); break;
       case 'revoke-access': c.accessEnabled = false; break;
-      case 'archive': archiveWeek(c); break;
+      case 'archive': completeReviewEvents(next, c); archiveWeek(c); break;
     }
   });
   delete form.dataset.saving;
@@ -1286,12 +1372,88 @@ document.addEventListener('submit', async event => {
   else if (kind === 'apply-template') navigate('0');
   else {
     if (kind === 'exercise') day = values.day;
-    if (kind === 'event') agendaDate = values.date;
+    if (kind === 'event' || kind === 'schedule-reviews') agendaDate = values.date;
     render();
   }
-  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión guardada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
+  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión guardada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
   if (kind === 'client' && inviting) await showInvitation(client());
 });
+
+function completeReviewEvents(state, client) {
+  for (const item of state.agenda) {
+    if (item.type === 'review' && item.clientId === client.id && !item.cancelled && !item.completed &&
+        (item.reviewWeek == null || item.reviewWeek === client.week.number)) item.completed = true;
+  }
+}
+
+function noticeStorageKey() {
+  return key + '-read-agenda-' + session.email;
+}
+function readNoticeKeys() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(noticeStorageKey()));
+    return Array.isArray(saved) ? saved : [];
+  } catch { return []; }
+}
+const noticeKey = item => JSON.stringify([item.id, item.date, item.time, item.updatedAt]);
+function currentNotices() {
+  return [...(liveAgenda ?? data.agenda)].sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
+}
+function noticeCenter() {
+  const items = currentNotices();
+  const read = new Set(readNoticeKeys());
+  const unread = items.filter(item => !read.has(noticeKey(item))).length;
+  return '<details class="notice-menu"' + (noticesOpen ? ' open' : '') + '><summary title="Notificaciones" aria-label="Notificaciones' +
+    (unread ? ', ' + unread + ' sin leer' : '') + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3zm5 3a2 2 0 0 0 4 0"/></svg>' +
+    (unread ? '<span class="notice-badge" aria-hidden="true">' + unread + '</span>' : '') +
+    '</summary><section class="notice-panel" aria-label="Avisos de agenda"><div class="card-head"><h2>Notificaciones</h2>' +
+    (unread ? btn('Marcar leídas','read-notices') : '') + '</div>' +
+    (items.map(item => '<article class="notice-item"><strong>' + (item.type === 'review' ? 'Revisión programada' : 'Llamada programada') +
+      '</strong><p>' + longDate(item.date) + ' · ' + esc(item.time) + '</p>' +
+      (item.type === 'call' && item.link ? external('Abrir llamada', item.link) : '') +
+      '</article>').join('') || '<p class="muted">No tienes citas ni revisiones pendientes.</p>') + '</section></details>';
+}
+function refreshNotices() {
+  const center = app.querySelector('[data-notice-center]');
+  if (!center) return;
+  noticesOpen = center.querySelector('details').open;
+  const content = noticeCenter();
+  if (center.dataset.noticeMarkup !== content) {
+    const keepFocus = center.contains(document.activeElement);
+    center.innerHTML = content;
+    center.dataset.noticeMarkup = content;
+    if (keepFocus) center.querySelector('summary').focus();
+  }
+}
+async function refreshLive() {
+  if (!session || document.hidden || liveRefresh || stateWrites || session.passwordChange) return;
+  liveRefresh = true;
+  const before = revision;
+  try {
+    const response = await fetch('/api/session?since=' + before, { cache: 'no-store', signal: AbortSignal.timeout(4500) });
+    if (response.status === 204 || !response.ok || revision !== before || stateWrites) return;
+    const result = await response.json();
+    if (revision !== before || stateWrites) return;
+    if (!result.user || result.passwordChange) { location.reload(); return; }
+    if (!result.data) return;
+    const active = document.activeElement;
+    if (modal.open || active?.matches('input, textarea, select, [contenteditable="true"]') ||
+        [...app.querySelectorAll('form[data-form]')].some(form => dirtyForms.has(form))) {
+      if (role === 'client') { liveAgenda = result.data.agenda; refreshNotices(); }
+      return;
+    }
+    noticesOpen = Boolean(app.querySelector('.notice-menu[open]'));
+    const control = app.contains(active) && active?.matches('button[data-action]') ? active.dataset : null;
+    data = result.data;
+    revision = result.revision;
+    liveAgenda = undefined;
+    render();
+    if (control) [...app.querySelectorAll('button[data-action]')].find(button =>
+      button.dataset.action === control.action && button.dataset.value === control.value)?.focus({ preventScroll: true });
+  } catch {
+    // Conserva los datos y vuelve a comprobarlos en el siguiente intervalo.
+  } finally { liveRefresh = false; }
+}
 
 function accessScreen(title, message, action = '') {
   app.innerHTML = '<main class="access-screen"><section class="access-card" aria-labelledby="access-title">' +
@@ -1462,4 +1624,7 @@ async function start() {
   }
 }
 void start();
+setInterval(refreshLive, 5000);
+document.addEventListener('visibilitychange', refreshLive);
+window.addEventListener('focus', refreshLive);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});

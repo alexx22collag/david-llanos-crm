@@ -64,13 +64,20 @@ function assignedResources(data, client) {
   return data.resources.filter(resource => resource.type === 'video' && ids.has(resource.id));
 }
 
+function visibleAgenda(data, client) {
+  return data.agenda.filter(item => item.clientId === client.id && !item.cancelled && !item.completed)
+    .map(({ id, type, clientId, date, time, duration = 30, link = '', reviewWeek, updatedAt }) =>
+      ({ id, type, clientId, date, time, duration, link, ...(reviewWeek == null ? {} : { reviewWeek }),
+        ...(updatedAt ? { updatedAt } : {}) }));
+}
+
 export function view(session) {
   const { data, access, revision } = session;
   const cleanCoach = ({ googleSubject, ...item }) => item;
   const client = data.clients.find(item => item.id === access.clientId);
   const filtered = access.role === 'coach' ? { ...data, clients: data.clients.map(cleanCoach) } :
     { version: data.version, clients: [clientProjection(client)],
-      agenda: [], resources: assignedResources(data, client), templates: [], plans: [], rmSettings: rmSettings(data.rmSettings) };
+      agenda: visibleAgenda(data, client), resources: assignedResources(data, client), templates: [], plans: [], rmSettings: rmSettings(data.rmSettings) };
   return { user: access, data: filtered, revision };
 }
 
@@ -80,8 +87,9 @@ export function updateWorkspace(session, incoming, adminEmail) {
   let next;
   if (!incoming || incoming.version !== 1 || !Array.isArray(incoming.clients)) throw Error('Formato de datos no válido.');
   if (access.role === 'client') {
-    if (incoming.clients.length !== 1 || !isDeepStrictEqual(incoming.resources, assignedResources(data, data.clients.find(item => item.id === access.clientId))) ||
-        (!isDeepStrictEqual(incoming.agenda, []) || (incoming.templates && !isDeepStrictEqual(incoming.templates, [])))) throw Error('Solo puedes editar tu ficha.');
+    const client = data.clients.find(item => item.id === access.clientId);
+    if (incoming.clients.length !== 1 || !isDeepStrictEqual(incoming.resources, assignedResources(data, client)) ||
+        (!isDeepStrictEqual(incoming.agenda, visibleAgenda(data, client)) || (incoming.templates && !isDeepStrictEqual(incoming.templates, [])))) throw Error('Solo puedes editar tu ficha.');
     next = { ...data, clients: data.clients.map(item =>
       item.id === access.clientId ? clientChange(item, incoming.clients[0]) : item
     ) };
@@ -118,6 +126,10 @@ export function updateWorkspace(session, incoming, adminEmail) {
       emails.add(email);
       ids.add(item.id);
       const prior = previous.get(item.id);
+      const priorNames = new Map(prior?.week.exercises.map(exercise => [exercise.id, exercise.name]));
+      if (item.week.exercises.some(exercise => priorNames.has(exercise.id) && priorNames.get(exercise.id) !== exercise.name)) {
+        throw Error('El nombre del ejercicio asignado es de solo lectura.');
+      }
       const bound = normalizeEmail(prior?.email) === email ? prior.googleSubject : undefined;
       const { subscription: requested, ...profile } = item;
       const priorPlan = prior?.subscription;

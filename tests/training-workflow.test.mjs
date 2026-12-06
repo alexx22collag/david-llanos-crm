@@ -98,3 +98,14 @@ test('el cliente recibe solo los vídeos de su rutina actual', () => {
   assert.equal(updateWorkspace(session, { changes: [{ path, value: '10' }] }, 'coach@example.test')
     .clients[2].week.exercises[0].sets[0].reps, '10');
 });
+
+test('el entrenador puede ajustar la pauta pero no renombrar un ejercicio asignado', () => {
+  const data = { version: 1, ...demoContent() };
+  const coach = { role: 'coach', email: 'coach@example.test' };
+  const session = { data, access: coach };
+  const path = ['clients', 0, 'week', 'exercises', 0];
+  const changed = updateWorkspace(session, { changes: [{ path: [...path, 'target'], value: '75' }] }, coach.email);
+  assert.equal(changed.clients[0].week.exercises[0].target, '75');
+  assert.throws(() => updateWorkspace(session, { changes: [{ path: [...path, 'name'], value: 'Otro' }] },
+    coach.email), /solo lectura/);
+});

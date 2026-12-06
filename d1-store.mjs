@@ -30,6 +30,19 @@ export function d1Store(db, adminEmail, adminHash) {
   }
   return {
     credential,
+    async unchanged(token, revision) {
+      if (!token || !/^\d{1,15}$/.test(revision)) return false;
+      const now = Date.now();
+      const session = await query(
+        `SELECT 1 FROM sessions s CROSS JOIN workspace w
+          LEFT JOIN credentials c ON c.email=s.email AND c.client_id=s.client_id
+          WHERE s.key=? AND s.expires>? AND w.revision=?
+            AND ((s.email=? AND s.client_id='' AND s.hash=?) OR
+              (s.email<>? AND c.hash=s.hash AND c.must_change=0 AND (c.expires=0 OR c.expires>?)))`,
+        tokenHash(token), now, Number(revision), adminEmail, adminHash, adminEmail, now
+      ).first();
+      return Boolean(session);
+    },
     async allowPasswordAttempt(address, email) {
       const now = Date.now();
       const bucket = Math.floor(now / 900_000);

@@ -12,6 +12,17 @@ export function monthDays(month) {
   );
 }
 
+export function postponeReview(date, days, today) {
+  const next = localDate(date < today ? today : date);
+  next.setDate(next.getDate() + days);
+  return dateKey(next);
+}
+
+export function reviewForClient(agenda, client) {
+  return agenda.find(item => item.type === 'review' && item.clientId === client.id &&
+    (item.reviewWeek == null || item.reviewWeek === client.week.number) && !item.cancelled && !item.completed);
+}
+
 export function shiftMonth(month, offset) {
   const first = localDate(month + '-01');
   first.setMonth(first.getMonth() + offset);

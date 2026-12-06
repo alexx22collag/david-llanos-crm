@@ -96,7 +96,10 @@ test('la API solo abre fichas invitadas, aísla los datos y revoca sesiones', as
   assert.equal(client.user.role, 'client');
   assert.deepEqual(client.data.clients.map(item => item.email), ['lucia@example.com']);
   assert.equal(client.data.clients[0].coachNotes, undefined);
-  assert.deepEqual(client.data.agenda, []);
+  assert.deepEqual(client.data.agenda.map(item => item.clientId), [client.data.clients[0].id]);
+  assert.equal(client.data.agenda[0].notes, undefined);
+  const unchanged = await fetch(origin + '/api/session?since=' + client.revision, { headers: { cookie: invited.cookie } });
+  assert.equal(unchanged.status, 204);
 
   const forbidden = structuredClone(client);
   forbidden.data.clients[0].accessEnabled = true;
