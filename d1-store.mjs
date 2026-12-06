@@ -101,14 +101,15 @@ export function d1Store(db, adminEmail, adminHash) {
       if (session.access.passwordChange) return { status: 403 };
       if (session.revision !== expectedRevision) return { status: 409 };
       const next = updateWorkspace(session, incoming, adminEmail);
-      const parts = JSON.stringify(next).match(/[\s\S]{1,24000}/gu);
-      if (parts.length > 240) throw Error('El registro supera el tamaño permitido.');
+      const split = value => JSON.stringify(value).match(/[\s\S]{1,24000}/gu);
+      const parts = split(next);
+      const previousParts = split(session.data);
       const guard = 'EXISTS (SELECT 1 FROM workspace WHERE revision=?)';
       const statements = [
-        query('DELETE FROM workspace_parts WHERE ' + guard, expectedRevision),
-        ...parts.map((data, index) => query(
-          'INSERT INTO workspace_parts SELECT ?, ? WHERE ' + guard, index, data, expectedRevision
-        ))
+        query('DELETE FROM workspace_parts WHERE part>=? AND ' + guard, parts.length, expectedRevision),
+        ...parts.flatMap((data, index) => data === previousParts[index] ? [] : [query(
+          'INSERT OR REPLACE INTO workspace_parts SELECT ?, ? WHERE ' + guard, index, data, expectedRevision
+        )])
       ];
       // Each part ends at a Unicode code point boundary.
       if (session.access.role === 'coach') {

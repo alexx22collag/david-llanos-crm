@@ -1,3 +1,4 @@
+import { applyStateChanges } from './dist/state-changes.js';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeEmail } from './auth.mjs';
 
@@ -61,17 +62,18 @@ export function view(session) {
   const { data, access, revision } = session;
   const cleanCoach = ({ googleSubject, ...item }) => item;
   const filtered = access.role === 'coach' ? { ...data, clients: data.clients.map(cleanCoach) } :
-    { ...data, clients: [clientProjection(data.clients.find(item => item.id === access.clientId))], agenda: [] };
+    { ...data, clients: [clientProjection(data.clients.find(item => item.id === access.clientId))], agenda: [], templates: [] };
   return { user: access, data: filtered, revision };
 }
 
 export function updateWorkspace(session, incoming, adminEmail) {
   const { data, access } = session;
+  if (incoming && Object.hasOwn(incoming, 'changes')) incoming = applyStateChanges(view(session).data, incoming.changes);
   let next;
   if (!incoming || incoming.version !== 1 || !Array.isArray(incoming.clients)) throw Error('Formato de datos no válido.');
   if (access.role === 'client') {
     if (incoming.clients.length !== 1 || !isDeepStrictEqual(incoming.resources, data.resources) ||
-        !isDeepStrictEqual(incoming.agenda, [])) throw Error('Solo puedes editar tu ficha.');
+        (!isDeepStrictEqual(incoming.agenda, []) || (incoming.templates && !isDeepStrictEqual(incoming.templates, [])))) throw Error('Solo puedes editar tu ficha.');
     next = { ...data, clients: data.clients.map(item =>
       item.id === access.clientId ? clientChange(item, incoming.clients[0]) : item
     ) };
@@ -92,7 +94,7 @@ export function updateWorkspace(session, incoming, adminEmail) {
       const bound = normalizeEmail(prior?.email) === email ? prior.googleSubject : undefined;
       return { ...item, email, accessEnabled: item.accessEnabled === true, ...(bound ? { googleSubject: bound } : {}) };
     });
-    next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources };
+    next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []) };
   }
   return next;
 }

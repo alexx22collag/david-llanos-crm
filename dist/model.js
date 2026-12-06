@@ -50,6 +50,7 @@ function migrateExercise(exercise) {
 
 export function migrateTraining(data) {
   data.agenda ??= [];
+  data.templates ??= [];
   data.resources ??= [
     { id: 'example-squat', type: 'video', title: 'Sentadilla: técnica y variantes', note: 'Demostración de CrossFit, en inglés.', link: 'https://www.crossfit.com/essentials/foundational-movement-squat-what-is-a-squat' },
     { id: 'example-deadlift', type: 'video', title: 'Peso muerto convencional', note: 'Demostración de CrossFit, en inglés.', link: 'https://www.crossfit.com/essentials/the-deadlift-crossfit-foundational-movement' },
@@ -136,12 +137,39 @@ export function returnWeek(client, note) {
   client.week.revisionNote = note.trim();
 }
 export function approveWeek(client,feedback){if(client.week.status!=='submitted')throw Error('El cliente debe enviar la revisión primero.');client.week.status='approved';client.week.feedback=feedback.trim();}
+export function estimatedRM(set) {
+  const kg = Number(set.weight);
+  const reps = Number(set.reps);
+  if (!(kg > 0) || !Number.isInteger(reps) || reps < 1 || reps > 12) return null;
+  return reps === 1 ? kg : Math.round(kg * (1 + reps / 30) * 10) / 10;
+}
+
+export function finishReview(client, feedback, decisions) {
+  if (client.week.status !== 'submitted') throw Error('La semana debe estar enviada.');
+  const progression = client.week.exercises.map(exercise => {
+    const choice = decisions.get(exercise.id);
+    const previous = exercise.target === '' || exercise.target == null ? null : Number(exercise.target);
+    if (!choice || !['keep','increase','decrease'].includes(choice.action)) throw Error('Revisa todos los ejercicios.');
+    if (choice.action === 'keep') return { id: exercise.id, action: choice.action, target: exercise.target ?? '' };
+    const target = Number(choice.target);
+    if (choice.target === '' || !Number.isFinite(target) || target < 0 || target > 999 ||
+        (previous !== null && (choice.action === 'increase' ? target <= previous : target >= previous))) {
+      throw Error('Revisa la nueva carga de ' + exercise.name + '.');
+    }
+    return { id: exercise.id, action: choice.action, target: String(target) };
+  });
+  approveWeek(client, feedback);
+  client.week.progression = progression;
+  archiveWeek(client);
+}
+
 export function archiveWeek(client) {
   const previous = client.week;
   if (previous.status !== 'approved') throw Error('Aprueba la semana antes de archivarla.');
   client.history.unshift({ ...structuredClone(previous), archivedAt: new Date().toISOString() });
   const exercises = previous.exercises.map(({ legacy, ...exercise }) => ({
-    ...exercise, id: uid(), sets: blankSets(exercise.sets.length), comment: ''
+    ...exercise, id: uid(), sets: blankSets(exercise.sets.length), comment: '',
+    target: previous.progression?.find(choice => choice.id === exercise.id)?.target ?? exercise.target
   }));
   client.week = freshWeek(previous.number + 1, exercises);
 }

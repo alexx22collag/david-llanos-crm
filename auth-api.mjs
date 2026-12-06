@@ -200,7 +200,7 @@ export function authApi(config, store, { exchange = exchangeGoogleCode, sendLogi
       if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Formato no permitido.' });
       try {
         const payload = await jsonBody(req);
-        const result = await store.write(token, payload.data, payload.revision);
+        const result = await store.write(token, Object.hasOwn(payload, 'changes') ? { changes: payload.changes } : payload.data, payload.revision);
         if (result.status === 200) return json(res, 200, result);
         return json(res, result.status, { error: result.status === 409
           ? 'Los datos cambiaron en otra sesión. Vuelve a cargar antes de continuar.'
