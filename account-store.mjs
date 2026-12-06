@@ -1,62 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
-import { isDeepStrictEqual } from 'node:util';
+import { blankData, updateWorkspace, view } from './workspace-state.mjs';
+export { clientChange, clientProjection } from './workspace-state.mjs';
 import { getAccess, normalizeEmail, randomToken, tokenHash } from './auth.mjs';
-
-const blankData = { version: 1, clients: [], agenda: [], resources: [] };
-const editableSetFields = { weight: [0, 999, 0], reps: [0, 999, 1], rpe: [1, 10, 0.5], rir: [0, 20, 1] };
-
-export function clientProjection(client) {
-  const { coachNotes, accessEnabled, googleSubject, ...visible } = client;
-  return visible;
-}
-
-function validNumber(value, [min, max, step], optional = false) {
-  if (optional && value === '') return true;
-  if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+(\.\d+)?$/.test(value))) return false;
-  const number = Number(value);
-  return Number.isFinite(number) && number >= min && number <= max && (!step || Number.isInteger(number / step));
-}
-
-export function clientChange(current, incoming, now = new Date()) {
-  const { week: nextWeek, measurements, ...nextProfile } = incoming || {};
-  const { week: priorWeek, measurements: previousMeasurements, ...profile } = clientProjection(current);
-  const invalid = () => { throw Error('Solo puedes editar tus registros y mediciones.'); };
-  if (!isDeepStrictEqual(profile, nextProfile) || !Array.isArray(measurements) ||
-      measurements.length > 4_000 || new Set(measurements.map(item => item?.date)).size !== measurements.length) invalid();
-  for (const item of measurements) {
-    if (!item || Object.keys(item).sort().join(',') !== 'date,waist,weight' ||
-        typeof item.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(item.date) ||
-        !Number.isFinite(Date.parse(item.date)) || new Date(item.date).toISOString().slice(0, 10) !== item.date ||
-        !validNumber(item.weight, [1, 999, 0]) || !validNumber(item.waist, [1, 400, 0], true)) invalid();
-  }
-  if (!nextWeek || typeof nextWeek !== 'object') invalid();
-  if (priorWeek.status !== 'active') {
-    if (!isDeepStrictEqual(nextWeek, priorWeek)) invalid();
-    return { ...current, measurements };
-  }
-  const { status, exercises, wellbeing, submittedAt, ...weekMetadata } = nextWeek;
-  const { status: priorStatus, exercises: priorExercises, wellbeing: priorWellbeing, submittedAt: priorSubmittedAt, ...priorMetadata } = priorWeek;
-  if (!isDeepStrictEqual(weekMetadata, priorMetadata) || !['active', 'submitted'].includes(status) ||
-      !Array.isArray(exercises) || exercises.length !== priorExercises.length) invalid();
-  if (status === 'active' && (!isDeepStrictEqual(wellbeing, priorWellbeing) || submittedAt !== priorSubmittedAt)) invalid();
-  if (status === 'submitted' && (!wellbeing || Object.keys(wellbeing).sort().join(',') !== 'adherence,energy,notes,sleep' ||
-      !validNumber(wellbeing.energy, [1, 10, 1]) || !validNumber(wellbeing.sleep, [0, 24, 0.5]) ||
-      !validNumber(wellbeing.adherence, [0, 100, 1]) || typeof wellbeing.notes !== 'string' || wellbeing.notes.length > 1500)) invalid();
-  exercises.forEach((exercise, index) => {
-    if (!exercise) invalid();
-    const { comment, sets, ...details } = exercise;
-    const { comment: previousComment, sets: previousSets, ...previousDetails } = priorExercises[index];
-    if (!isDeepStrictEqual(details, previousDetails) || typeof comment !== 'string' || comment.length > 600 ||
-        !Array.isArray(sets) || sets.length !== previousSets.length) invalid();
-    for (const set of sets) {
-      if (!set || Object.keys(set).sort().join(',') !== 'done,reps,rir,rpe,weight' || typeof set.done !== 'boolean' ||
-          Object.entries(editableSetFields).some(([field, range]) => !validNumber(set[field], range, true))) invalid();
-    }
-  });
-  const week = { ...priorWeek, status, exercises, wellbeing };
-  if (status === 'submitted') week.submittedAt = now.toISOString();
-  return { ...current, week, measurements };
-}
 
 export function accountStore(file, adminEmail) {
   const db = new DatabaseSync(file);
@@ -94,13 +39,6 @@ export function accountStore(file, adminEmail) {
       access = credential ? (credential.must_change ? { ...access, passwordChange: true } : access) : null;
     }
     return access ? { ...current, access } : null;
-  }
-  function view(session) {
-    const { data, access, revision } = session;
-    const cleanCoach = ({ googleSubject, ...item }) => item;
-    const filtered = access.role === 'coach' ? { ...data, clients: data.clients.map(cleanCoach) } :
-      { ...data, clients: [clientProjection(data.clients.find(item => item.id === access.clientId))], agenda: [] };
-    return { user: access, data: filtered, revision };
   }
   function issueSession(identity, age, method) {
     const token = randomToken();
@@ -196,34 +134,8 @@ export function accountStore(file, adminEmail) {
       if (!session) return { status: 401 };
       if (session.access.passwordChange) return { status: 403 };
       if (session.revision !== expectedRevision) return { status: 409 };
-      const { data, access } = session;
-      let next;
-      if (!incoming || incoming.version !== 1 || !Array.isArray(incoming.clients)) throw Error('Formato de datos no válido.');
-      if (access.role === 'client') {
-        if (incoming.clients.length !== 1 || !isDeepStrictEqual(incoming.resources, data.resources) ||
-            !isDeepStrictEqual(incoming.agenda, [])) throw Error('Solo puedes editar tu ficha.');
-        next = { ...data, clients: data.clients.map(item =>
-          item.id === access.clientId ? clientChange(item, incoming.clients[0]) : item
-        ) };
-      } else {
-        if (!Array.isArray(incoming.resources) || !Array.isArray(incoming.agenda)) throw Error('Formato de datos no válido.');
-        const previous = new Map(data.clients.map(item => [item.id, item]));
-        const emails = new Set();
-        const ids = new Set();
-        const clients = incoming.clients.map(({ googleSubject, ...item }) => {
-          const email = normalizeEmail(item.email);
-          if (!email || email === adminEmail || emails.has(email) || ids.has(item.id) ||
-              !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof item.id !== 'string' ||
-              typeof item.name !== 'string' || !item.name.trim() || !Array.isArray(item.week?.exercises) ||
-              !Array.isArray(item.history) || !Array.isArray(item.measurements)) throw Error('Hay una ficha con datos o correo no válidos.');
-          emails.add(email);
-          ids.add(item.id);
-          const prior = previous.get(item.id);
-          const bound = normalizeEmail(prior?.email) === email ? prior.googleSubject : undefined;
-          return { ...item, email, accessEnabled: item.accessEnabled === true, ...(bound ? { googleSubject: bound } : {}) };
-        });
-        next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources };
-      }
+      const { access } = session;
+      const next = updateWorkspace(session, incoming, adminEmail);
       const result = db.prepare('UPDATE workspace SET data=?, revision=revision+1 WHERE id=1 AND revision=?')
         .run(JSON.stringify(next), expectedRevision);
       if (result.changes && access.role === 'coach') {

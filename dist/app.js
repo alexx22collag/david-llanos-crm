@@ -29,6 +29,7 @@ let session = null;
 let revision = 0;
 let pendingSave = Promise.resolve();
 let emailLoginEnabled = false;
+let googleLoginEnabled = true;
 let emailLoginToken = '';
 const client = () => data.clients.find(c => c.id === clientId);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -83,7 +84,7 @@ async function persist(change, selectedId) {
   const next = structuredClone(data);
   try {
     change(next, next.clients.find(c => c.id === selectedId));
-    if (authMode === 'google') {
+    if (['google', 'cloudflare'].includes(authMode)) {
       const response = await fetch('/api/state', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ data: next, revision }), signal: AbortSignal.timeout(12_000)
@@ -354,7 +355,7 @@ function render() {
     agenda: agendaPage,
     clients: () => clientDirectory({ data, ui: coachUi, query: clientQuery, filter: clientFilter }),
     reviews: () => reviewInbox({ data, ui: coachUi, filter: reviewFilter }),
-    profile: () => clientProfile({ client: c, data, ui: coachUi, signedIn: authMode === 'google' })
+    profile: () => clientProfile({ client: c, data, ui: coachUi, signedIn: ['google', 'cloudflare'].includes(authMode) })
   }[view];
   const content = coachView ? coachView() :
     head(index === 5 && role === 'coach' ? 'Biblioteca' : esc(c.name),sections[index],captions[index],action) +
@@ -444,7 +445,12 @@ function resourceDialog(item) {
   dialog(item ? 'Editar recurso' : 'Añadir recurso',
     selectField('type', 'Tipo', Object.entries(resourceTypes), item?.type) +
     field('title', 'Título', 'required maxlength="120"', item?.title) +
-    '<div class="full">' + field('link', 'Enlace de vídeo o material', 'required type="url" maxlength="1000" placeholder="https://…"', item?.link) + '</div>' +
+    '<div class="full">' + field('link', 'Enlace de vídeo o material',
+      (authMode === 'cloudflare' ? '' : 'required ') + 'type="url" maxlength="1000" placeholder="https://…" ',
+      item?.link?.startsWith('/api/videos/') ? '' : item?.link) + '</div>' +
+    (authMode === 'cloudflare' ? '<label class="full">Subir un vídeo privado (MP4, hasta 25 MiB)' +
+      '<input type="file" name="videoFile" accept="video/mp4,.mp4"></label>' +
+      (item?.link?.startsWith('/api/videos/') ? '<p class="full">El recurso ya tiene un vídeo privado.</p>' : '') : '') +
     area('note', 'Descripción', item?.note, 'maxlength="500"'),
     'resource', 'Guardar recurso', item?.id);
 }
@@ -452,7 +458,7 @@ function resourceDialog(item) {
 function clientDialog(item, invite = false) {
   dialog(item ? 'Editar ficha' : 'Nuevo cliente',
     (invite ? '<p class="full">Al crearlo se habilita su acceso y se genera la invitación con una contraseña temporal. ' +
-      'Podrá entrar con ese correo y contraseña (la cambiará al entrar) o con Google si usa ese mismo correo.</p>' +
+      'Podrá entrar con ese correo y contraseña y tendrá que cambiarla al entrar.</p>' +
       '<input type="hidden" name="invite" value="1">' : '') +
     field('name', 'Nombre', 'required maxlength="100"', item?.name) +
     field('email', 'Correo electrónico', 'required type="email" maxlength="200"', item?.email) +
@@ -742,13 +748,33 @@ document.addEventListener('submit', async event => {
     await submitEmailLogin(form);
     return;
   }
-  const values = Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]));
+  const fields = new FormData(form);
+  const videoFile = fields.get('videoFile');
+  fields.delete('videoFile');
+  const values = Object.fromEntries([...fields].map(([key, value]) => [key, value.trim()]));
   const inviting = values.invite === '1' && role === 'coach' && Boolean(session);
   delete values.invite;
   let nextClientId = clientId;
   const kind = form.dataset.form;
   if (kind === 'event-details' || kind === 'history' || form.dataset.saving) return;
   form.dataset.saving = 'true';
+  let uploadedLink;
+  if (kind === 'resource' && videoFile?.size) {
+    try {
+      if (values.type !== 'video') throw Error('Selecciona el tipo Vídeo de técnica.');
+      if (videoFile.size > 25 * 1024 * 1024) throw Error('El vídeo supera los 25 MiB.');
+      const response = await fetch('/api/videos', {
+        method: 'POST', headers: { 'Content-Type': 'video/mp4' }, body: videoFile
+      });
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error);
+      uploadedLink = result.link;
+    } catch (error) {
+      delete form.dataset.saving;
+      notify(error.message || 'No se pudo subir el vídeo.');
+      return;
+    }
+  }
   const saved = await commit((next,c) => {
     switch (kind) {
       case 'client': {
@@ -795,7 +821,11 @@ document.addEventListener('submit', async event => {
         if (role !== 'coach') throw Error('Solo el entrenador puede editar los recursos.');
         if (!values.title) throw Error('Escribe un título.');
         const index = next.resources.findIndex(item => item.id === form.dataset.id);
-        const item = { ...values, id: next.resources[index]?.id || uid(), link: webLink(values.link) };
+        const previous = next.resources[index];
+        const link = uploadedLink || webLink(values.link) ||
+          (values.type === 'video' && previous?.link?.startsWith('/api/videos/') ? previous.link : '');
+        if (!link) throw Error('Añade un enlace válido o sube un vídeo.');
+        const item = { ...values, id: previous?.id || uid(), link };
         if (index === -1) next.resources.push(item);
         else next.resources[index] = item;
         break;
@@ -841,7 +871,7 @@ function accessScreen(title, message, action = '') {
 
 function showLogin(message = 'Accede a tu rutina, tus revisiones y el seguimiento con tu entrenador.') {
   accessScreen('Inicia sesión', message, '<div class="access-actions">' +
-    '<a class="btn access-google" href="/api/auth/google"><img src="./google-g.png" width="20" height="20" alt="">Continuar con Google</a>' +
+    (googleLoginEnabled ? '<a class="btn access-google" href="/api/auth/google"><img src="./google-g.png" width="20" height="20" alt="">Continuar con Google</a>' : '') +
     btn('<span class="access-envelope" aria-hidden="true"></span>Continuar con email', 'email-login', 'access-email') +
     '</div><p class="access-invite">Usa el correo al que te invitó tu entrenador.</p>');
 }
@@ -942,7 +972,7 @@ async function start() {
   const modeKey = key + '-auth-mode';
   try {
     const response = await fetch('/api/session', { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
-    if (response.status === 404 && localStorage.getItem(modeKey) !== 'google') {
+    if (response.status === 404 && !['google', 'cloudflare'].includes(localStorage.getItem(modeKey))) {
       authMode = 'demo';
       render();
       return;
@@ -950,9 +980,10 @@ async function start() {
     if (!response.ok) throw Error('No se pudo consultar la sesión.');
     const result = await response.json();
     authMode = result.mode;
-    if (authMode === 'google') {
-      localStorage.setItem(modeKey, 'google');
+    if (['google', 'cloudflare'].includes(authMode)) {
+      localStorage.setItem(modeKey, authMode);
       emailLoginEnabled = result.emailLogin === true;
+      googleLoginEnabled = result.googleLogin !== false;
       session = result.user || null;
       const linkToken = new URLSearchParams(location.hash.slice(1)).get('acceso-email');
       if (linkToken) {

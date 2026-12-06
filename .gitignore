@@ -5,3 +5,7 @@ node_modules/
 .env.*
 !.env.example
 client_secret*.json
+
+.wrangler/
+.dev.vars*
+wrangler.local.jsonc

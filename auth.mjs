@@ -65,6 +65,7 @@ export function oauthConfig(env) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) throw Error('CRM_ADMIN_EMAIL debe ser un correo válido.');
   return {
     origin: url.origin, secure: url.protocol === 'https:', adminEmail,
+    googleLogin: env.CRM_GOOGLE_LOGIN !== 'false',
     clientId: env.GOOGLE_CLIENT_ID.trim(), secret: env.GOOGLE_CLIENT_SECRET.trim(),
     redirect: url.origin + '/api/auth/google/callback'
   };
