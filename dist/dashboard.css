@@ -522,7 +522,7 @@
 .nav-group[open] .nav-group-chevron { transform: rotate(225deg); }
 .nav-group-items { display: grid; gap: 4px; padding: 4px 0 0 22px; }
 @media (max-width: 700px) {
-  .dashboard-shell .sidebar .nav { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; overflow: visible; }
+  .dashboard-shell .sidebar .nav { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; overflow: visible; }
   .dashboard-shell .nav-group summary {
     flex-direction: column;
     justify-content: center;
@@ -544,3 +544,24 @@
   }
   .dashboard-shell .sidebar .nav-group-items button { flex-direction: row; justify-content: flex-start; padding-inline: 14px; font-size: .85rem; }
 }
+
+.template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.template-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 84px;
+  padding: 16px;
+  text-align: left;
+  border: 1px solid #e1e4e8;
+  border-radius: 12px;
+  background: #fff;
+}
+.template-card:hover { border-color: var(--gold); background: #faf7f0; }
+.template-card small { display: block; margin-top: 6px; color: var(--muted); }
+.template-card-arrow { font-size: 1.4rem; color: #806a43; }
+.template-back { margin-bottom: 16px; }
+.template-icon { width: 44px; padding: 10px; }
+.template-icon svg { width: 22px; height: 22px; }
+.template-icon[aria-pressed="true"] { background: #f0ece4; border-color: #b89b65; }

@@ -59,12 +59,18 @@ export function clientChange(current, incoming, now = new Date()) {
   return { ...current, week, measurements };
 }
 
+function assignedResources(data, client) {
+  const ids = new Set(client.week.exercises.map(exercise => exercise.videoId).filter(Boolean));
+  return data.resources.filter(resource => resource.type === 'video' && ids.has(resource.id));
+}
+
 export function view(session) {
   const { data, access, revision } = session;
   const cleanCoach = ({ googleSubject, ...item }) => item;
+  const client = data.clients.find(item => item.id === access.clientId);
   const filtered = access.role === 'coach' ? { ...data, clients: data.clients.map(cleanCoach) } :
-    { version: data.version, clients: [clientProjection(data.clients.find(item => item.id === access.clientId))],
-      agenda: [], resources: data.resources, templates: [], plans: [], rmSettings: rmSettings(data.rmSettings) };
+    { version: data.version, clients: [clientProjection(client)],
+      agenda: [], resources: assignedResources(data, client), templates: [], plans: [], rmSettings: rmSettings(data.rmSettings) };
   return { user: access, data: filtered, revision };
 }
 
@@ -74,7 +80,7 @@ export function updateWorkspace(session, incoming, adminEmail) {
   let next;
   if (!incoming || incoming.version !== 1 || !Array.isArray(incoming.clients)) throw Error('Formato de datos no válido.');
   if (access.role === 'client') {
-    if (incoming.clients.length !== 1 || !isDeepStrictEqual(incoming.resources, data.resources) ||
+    if (incoming.clients.length !== 1 || !isDeepStrictEqual(incoming.resources, assignedResources(data, data.clients.find(item => item.id === access.clientId))) ||
         (!isDeepStrictEqual(incoming.agenda, []) || (incoming.templates && !isDeepStrictEqual(incoming.templates, [])))) throw Error('Solo puedes editar tu ficha.');
     next = { ...data, clients: data.clients.map(item =>
       item.id === access.clientId ? clientChange(item, incoming.clients[0]) : item

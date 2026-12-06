@@ -2,7 +2,7 @@ import { stateChanges } from './state-changes.js';
 import { demoContent, templatePlans } from './demo-content.js';
 import {
   sections, uid, freshWeek, seed, submitWeek, returnWeek, archiveWeek,
-  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises
+  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate
 } from './model.js';
 import { dateKey, localDate, monthDays, shiftMonth, eventTypes, webLink, eventCalendar, eventMessage } from './agenda.js';
 import { dashboard, clientDirectory, directoryRows, reviewInbox, clientProfile, appointmentStatus } from './coach.js';
@@ -26,6 +26,7 @@ let clientQuery = '';
 let clientFilter = 'all';
 let reviewFilter = 'submitted';
 let editingTemplateId = '';
+let templateEditMode = false;
 let catalogGroup = '';
 let managementOpen = false;
 let agendaFilter = 'all';
@@ -129,6 +130,7 @@ function commit(change, { retry = false } = {}) {
 }
 function navigate(to) {
   if (managementPages.includes(to)) managementOpen = true;
+  if (to === 'templates') { editingTemplateId = ''; templateEditMode = false; }
   view = to;
   day = '';
   render();
@@ -255,14 +257,14 @@ function setTable(e, editable, previous) {
     '"><thead role="rowgroup"><tr role="row">' + columns + '</tr></thead><tbody role="rowgroup">' + rows + '</tbody></table>';
 }
 
-function exercise(e, editable = false, coachEdit = false, previous) {
+function exercise(e, editable = false, coachEdit = false, previous, showVideo = role === 'coach') {
   const prescription = [e.sets.length + ' × ' + esc(e.targetReps),
     e.target !== '' && 'Objetivo ' + number(e.target) + ' kg',
     e.restSeconds ? 'Descanso ' + e.restSeconds + ' s' : esc(e.restNote)
   ].filter(Boolean).join(' · ');
   const showTable = editable || e.sets.some(hasSetLog);
   const prior = previous?.exercise;
-  const video = data.resources.find(resource => resource.id === e.videoId && resource.type === 'video');
+  const video = showVideo && data.resources.find(resource => resource.id === e.videoId && resource.type === 'video');
   return '<article class="exercise"><div class="exercise-title"><div><h3>' + esc(e.name) + '</h3>' +
     '<div class="prescription">' + prescription + '</div></div>' + (coachEdit ? btn('Editar', 'edit-exercise', '', e.id) : '') + '</div>' +
     (e.coachNote ? '<p class="coach-note"><strong>Indicación del entrenador</strong><br>' + esc(e.coachNote) + '</p>' : '') +
@@ -297,7 +299,7 @@ function training(c) {
   return '<div class="grid"><div><section class="card"><div class="card-head"><h2>Rutina asignada</h2>'+badge(w)+'</div>'+
     (editable && days.length ? '<p data-save-status role="status" class="footer-note">' + (unsavedSeries.size ? 'Registros pendientes.' : '') + '</p>' + '<div data-retry-series ' + (unsavedSeries.size ? '' : 'hidden') + '>' + btn('Reintentar registros pendientes','retry-series') + '</div>' + '<p class="footer-note">RPE: esfuerzo percibido de 1 a 10. RIR: repeticiones que te quedaban. El 1RM se estima con ' + rmFormulas[rmSettings(data.rmSettings).formula] + (rmSettings(data.rmSettings).includeRir ? ' y el RIR registrado.' : ' y las repeticiones realizadas.') + '</p>' : '')+
     (days.length ? '<div class="day-tabs" aria-label="Días de entrenamiento">'+days.map(d => '<button data-action="day" data-value="'+esc(d)+'" aria-pressed="'+(d===selected)+'" class="'+(d===selected?'active':'')+'">'+esc(d)+'</button>').join('')+'</div><div>'+
-      w.exercises.filter(e => e.day === selected).map(e => exercise(e, editable, coachEdit, editable ? previousExercise(c.history, e) : undefined)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
+      w.exercises.filter(e => e.day === selected).map(e => exercise(e, editable, coachEdit, editable ? previousExercise(c.history, e) : undefined, true)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
     '<aside><div class="week-banner"><h2>Semana '+w.number+'</h2><p data-series-progress>'+text+'</p><div class="progress" role="progressbar" aria-label="Series completadas" aria-valuenow="'+percent+'"><span style="width:'+percent+'%"></span></div></div>'+
     '<section class="card"><h2>Objetivo</h2><p class="muted">'+esc(c.goal || 'Pendiente de definir')+'</p>'+btn('Ver revisión','view','',4)+'</section></aside></div>';
 }
@@ -343,7 +345,7 @@ function readReview(w) {
     (w.status === 'approved' ? '<p class="record"><strong>Comentario del entrenador</strong><br>'+esc(w.feedback || 'Sin comentario')+'</p>' : '');
 }
 function nutrition(c) {
-  return '<section class="card"><div class="card-head"><h2>Pautas del entrenador</h2>'+btn('Ver recursos de alimentación','view','',5)+'</div>'+
+  return '<section class="card"><div class="card-head"><h2>Pautas del entrenador</h2>'+(role === 'coach' ? btn('Ver recursos de alimentación','view','','resources') : '')+'</div>'+
     (role === 'coach' ? '<form data-form="nutrition">'+area('nutrition','Plan de alimentación',c.nutrition,'maxlength="4000"')+'<div class="modal-actions"><button class="btn primary">Guardar pautas</button></div></form>' : '<p class="record">'+esc(c.nutrition || 'El entrenador aún no ha añadido pautas.')+'</p>')+'</section>';
 }
 function measurements(c) {
@@ -399,10 +401,39 @@ function plansPage() {
       '<div class="actions">' + btn('Editar tarifa','edit-plan','',plan.id) + '</div></section>'
     ).join('') || '<section class="card"><p class="muted">Crea una tarifa para asignarla desde la ficha de un cliente.</p></section>') + '</div>';
 }
-const coachUi = { btn, esc, longDate, date, initials, badge, number, head, eventItem: eventListItem, progress: weeklyProgress, subscriptionDetails };
+const coachUi = { btn, esc, longDate, date, initials, badge, number, head, eventItem: eventListItem, progress: weeklyProgress, subscriptionDetails, canAssignTemplate };
+function templateIcon(label, action, value, icon, state = '') {
+  return '<button type="button" class="btn template-icon" title="' + esc(label) + '" aria-label="' + esc(label) +
+    '" data-action="' + action + '" data-value="' + esc(value) + '"' + state + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    (icon === 'pencil' ? '<path d="m15 5 4 4M4 20l4-.8L20 7l-4-4L4.8 15.8z"/>' :
+      '<circle cx="9" cy="7" r="3"/><path d="M3 19v-2a6 6 0 0 1 11-3m5-1v6m-3-3h6"/>') +
+    '</svg></button>';
+}
+
+function templateDetail(template) {
+  const days = [...new Set(template.plans.map(plan => plan.day))];
+  return '<div class="actions template-back">' + btn('‹ Plantillas','close-template','',template.id) + '</div>' +
+    head('Plantilla', esc(template.name), template.plans.length + ' ejercicios',
+      templateIcon('Editar plantilla','toggle-template-edit',template.id,'pencil',' aria-pressed="' + templateEditMode + '"') +
+      (template.plans.length ? templateIcon('Asignar plantilla','apply-template',template.id,'assign') : '')) +
+    (templateEditMode ? '<div class="actions template-back">' + btn('Renombrar','new-template','',template.id) +
+      btn('+ Añadir ejercicio','template-exercise','primary') + '</div>' : '') +
+    (days.map(label => '<section class="card"><h2>' + esc(label) + '</h2>' +
+      template.plans.map((plan,index) => ({ plan,index })).filter(({plan}) => plan.day === label).map(({plan,index}) =>
+        '<article class="library-item"><div><h3>' + esc(plan.name) + '</h3><p class="muted">' +
+        esc(plan.setCount) + ' × ' + esc(plan.targetReps) +
+        (plan.target !== '' && plan.target != null ? ' · ' + number(plan.target) + ' kg' : '') +
+        (plan.restSeconds ? ' · ' + number(plan.restSeconds) + ' s de descanso' : '') + '</p>' +
+        (plan.coachNote ? '<p class="record">' + esc(plan.coachNote) + '</p>' : '') + '</div>' +
+        (templateEditMode ? '<div class="actions">' + btn('Editar','template-exercise','',index) +
+          btn('Quitar','remove-template-exercise','danger',index) + '</div>' : '') + '</article>').join('') +
+      '</section>').join('') || '<section class="card">' + empty('Aún no hay ejercicios en esta plantilla.') + '</section>');
+}
+
 function templatesPage() {
   const templates = data.templates || [];
   const selected = templates.find(item => item.id === editingTemplateId);
+  if (selected) return templateDetail(selected);
   const settings = rmSettings(data.rmSettings);
   return head('', 'Configurador de rutinas', '',
     btn('+ Nueva plantilla','new-template','primary') +
@@ -410,17 +441,11 @@ function templatesPage() {
     '<section class="card"><div class="card-head"><h2>Cálculo de 1RM</h2>' + btn('Configurar 1RM','rm-settings') +
     '</div><p>' + rmFormulas[settings.formula] + ' · ' + (settings.includeRir ? 'Con RIR' : 'Solo repeticiones') +
     ' · Hasta ' + settings.maxReps + ' repeticiones en la fórmula</p></section>' +
-    '<section class="card"><h2>Plantillas</h2>' + (templates.map(template =>
-      '<article class="library-item"><div><h3>' + esc(template.name) + '</h3><p class="muted">' +
-      template.plans.length + ' ejercicios</p></div><div class="actions">' + btn('Editar','open-template','',template.id) +
-      (template.plans.length ? btn('Asignar','apply-template','',template.id) : '') + '</div></article>'
-    ).join('') || empty('Aún no hay plantillas.')) + '</section>' +
-    (selected ? '<section class="card" id="template-editor"><div class="card-head"><h2>' + esc(selected.name) +
-      '</h2><div class="actions">' + btn('Renombrar','new-template','',selected.id) + btn('+ Añadir ejercicio','template-exercise','primary') +
-      '</div></div>' + (selected.plans.map((plan,index) => '<article class="library-item"><div><h3>' + esc(plan.name) +
-      '</h3><p class="muted">' + esc(plan.day) + ' · ' + esc(plan.setCount) + ' × ' + esc(plan.targetReps) + '</p></div>' +
-      '<div class="actions">' + btn('Editar','template-exercise','',index) + btn('Quitar','remove-template-exercise','danger',index) +
-      '</div></article>').join('') || empty('Añade el primer ejercicio.')) + '</section>' : '');
+    '<section class="card"><h2>Plantillas</h2><div class="template-grid">' + (templates.map(template =>
+      '<button class="template-card" type="button" data-action="open-template" data-value="' + esc(template.id) +
+      '"><span><strong>' + esc(template.name) + '</strong><small>' + new Set(template.plans.map(plan => plan.day)).size +
+      ' días · ' + template.plans.length + ' ejercicios</small></span><span class="template-card-arrow" aria-hidden="true">›</span></button>'
+    ).join('') || empty('Aún no hay plantillas.')) + '</div></section>';
 }
 function catalog() {
   return data.exerciseCatalog ?? starterExercises;
@@ -437,9 +462,9 @@ function exerciseCatalogPage() {
           btn('Editar','catalog-exercise','',item.id) + '</article>').join('') || empty('Aún no hay ejercicios.')) + '</section>';
     }).join('') + '</div>';
 }
-const coachPages = { home: 'Inicio', agenda: 'Agenda', clients: 'Clientes', reviews: 'Revisiones', templates: 'Rutinas', exercises: 'Ejercicios', plans: 'Tarifas' };
+const coachPages = { home: 'Inicio', agenda: 'Agenda', clients: 'Clientes', reviews: 'Revisiones', templates: 'Rutinas', exercises: 'Ejercicios', plans: 'Tarifas', resources: 'Recursos' };
 
-const managementPages = ['templates', 'exercises', 'plans'];
+const managementPages = ['templates', 'exercises', 'plans', 'resources'];
 const compactSidebar = () => window.matchMedia('(max-width: 700px)').matches;
 
 function managementNav() {
@@ -461,9 +486,9 @@ function render() {
   const index = Number(view);
   const inClient = !isManagement && (isProfile || index < 5);
   const action = {
-    0: role === 'coach' && c?.week.status === 'active' ? btn('+ Añadir ejercicio','new-exercise','primary') + btn('Guardar como plantilla','save-template') : '',
+    0: role === 'coach' && c?.week.status === 'active' ? btn('+ Añadir ejercicio','new-exercise','primary') + btn('Guardar como plantilla','save-template') +
+      (canAssignTemplate(c) ? btn('Asignar plantilla','assign-client-template') : '') : '',
     3: role === 'client' ? btn('+ Nueva medición','measure','primary') : '',
-    5: role === 'coach' ? btn('+ Añadir recurso','new-resource','primary') : ''
   }[index] || '';
   const coachView = {
     home: () => dashboard({ data, ui: coachUi, today: dateKey(new Date()) }),
@@ -471,20 +496,21 @@ function render() {
     templates: templatesPage,
     plans: plansPage,
     exercises: exerciseCatalogPage,
+    resources: () => head('', 'Recursos', '', btn('+ Añadir recurso','new-resource','primary')) + resources(),
     clients: () => clientDirectory({ data, ui: coachUi, query: clientQuery, filter: clientFilter }),
     reviews: () => reviewInbox({ data, ui: coachUi, filter: reviewFilter }),
     profile: () => clientProfile({ client: c, data, ui: coachUi, signedIn: ['google', 'cloudflare'].includes(authMode), googleLoginEnabled })
   }[view];
   const content = coachView ? coachView() :
-    head(index === 5 && role === 'coach' ? 'Biblioteca' : esc(c.name),sections[index] || 'Mi plan',captions[index],action) +
+    head(esc(c.name),sections[index] || 'Mi plan',captions[index],action) +
     (index === 6 ? '<section class="card">' + subscriptionDetails(c.subscription) + '</section>' :
-      [training, nutrition, evolution, measurements, review, resources][index](c));
+      [training, nutrition, evolution, measurements, review][index](c));
   const clientTabs = role === 'coach' && inClient
     ? '<nav class="record-nav" aria-label="Ficha del cliente">' + navButton('Ficha','profile') + sections.slice(0, 5).map(navButton).join('') + '</nav>' : '';
   const navigation = role === 'coach'
     ? Object.entries(coachPages).filter(([value]) => !managementPages.includes(value))
       .map(([value, label]) => navButton(label, value, view === value || (value === 'clients' && inClient), value)).join('') +
-      navButton('Recursos', '5', view === '5', 'resources') + managementNav()
+      managementNav()
     : sections.map(navButton).join('') + navButton('Mi plan', '6', view === '6');
   const breadcrumb = isManagement ? coachPages[view] : isProfile ? esc(c.name) :
     (inClient ? esc(c.name) + ' / ' : '') + (sections[index] || 'Mi plan');
@@ -740,7 +766,9 @@ document.addEventListener('click', async event => {
         location.reload();
       } catch (error) { notify(error.message); }
       break;
-    case 'view': navigate(value); break;
+    case 'view':
+      if (role === 'coach' || [...sections.keys()].map(String).includes(value) || value === '6') navigate(value);
+      break;
     case 'close': modal.close(); break;
     case 'open-client':
     case 'open-review':
@@ -886,9 +914,18 @@ document.addEventListener('click', async event => {
       break;
     }
     case 'open-template':
-      editingTemplateId = value;
+    case 'close-template':
+      editingTemplateId = action === 'open-template' ? value : '';
+      templateEditMode = false;
       render();
-      document.querySelector('#template-editor')?.scrollIntoView({ block: 'nearest' });
+      window.scrollTo(0,0);
+      if (editingTemplateId) app.querySelector('h1')?.focus({ preventScroll: true });
+      else [...app.querySelectorAll('.template-card')].find(card => card.dataset.value === value)?.focus();
+      break;
+    case 'toggle-template-edit':
+      templateEditMode = !templateEditMode;
+      render();
+      app.querySelector('[data-action="toggle-template-edit"]')?.focus();
       break;
     case 'template-exercise': {
       const template = data.templates?.find(item => item.id === editingTemplateId);
@@ -907,11 +944,23 @@ document.addEventListener('click', async event => {
         field('name','Nombre','required maxlength="100"'),'save-template','Guardar');
       break;
     case 'apply-template': {
-      const available = data.clients.filter(item => item.week.status === 'active' && !item.week.exercises.some(e => e.sets.some(hasSetLog) || e.comment));
+      const template = data.templates?.find(item => item.id === value);
+      if (role !== 'coach' || !template?.plans.length) break;
+      const available = data.clients.filter(canAssignTemplate);
       if (!available.length) { notify('No hay clientes con una semana abierta y sin registros.'); break; }
       dialog('Asignar plantilla', field('templateId','', 'type="hidden"', value) +
         selectField('assigned','Cliente',available.map(item => [item.id,item.name])) +
         '<p class="full">La plantilla sustituirá los ejercicios de la semana abierta. Podrás personalizarlos después.</p>',
+        'apply-template','Asignar rutina');
+      break;
+    }
+    case 'assign-client-template': {
+      if (role !== 'coach' || !canAssignTemplate(c)) break;
+      const available = (data.templates || []).filter(template => template.plans.length);
+      if (!available.length) { notify('Aún no hay plantillas con ejercicios.'); break; }
+      dialog('Asignar plantilla a ' + esc(c.name), field('assigned','', 'type="hidden"', c.id) +
+        selectField('templateId','Plantilla', available.map(template => [template.id,template.name])) +
+        (c.week.exercises.length ? '<p class="full">La plantilla sustituirá los ejercicios de la semana abierta.</p>' : ''),
         'apply-template','Asignar rutina');
       break;
     }
@@ -1115,6 +1164,7 @@ document.addEventListener('submit', async event => {
         if (existing) existing.name = values.name;
         else templates.push({ id: uid(), name: values.name, plans: [] });
         editingTemplateId = existing?.id || templates.at(-1).id;
+        templateEditMode = true;
         break;
       }
       case 'template-exercise':
@@ -1208,8 +1258,7 @@ document.addEventListener('submit', async event => {
       case 'apply-template': {
         const member = next.clients.find(item => item.id === values.assigned);
         const template = next.templates?.find(item => item.id === values.templateId);
-        if (role !== 'coach' || !template || member?.week.status !== 'active' ||
-            member.week.exercises.some(e => e.sets.some(hasSetLog) || e.comment)) throw Error('La semana ya tiene registros o está cerrada.');
+        if (role !== 'coach' || !template?.plans.length || !canAssignTemplate(member)) throw Error('La semana ya tiene registros o está cerrada.');
         member.week.exercises = template.plans.map(createExercise);
         nextClientId = member.id;
         break;

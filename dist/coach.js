@@ -162,7 +162,7 @@ export function reviewInbox({ data, ui, filter }) {
 }
 
 export function clientProfile({ client, data, ui, signedIn, googleLoginEnabled }) {
-  const { btn, esc, initials, badge, progress, eventItem, number, subscriptionDetails } = ui;
+  const { btn, esc, initials, badge, progress, eventItem, number, subscriptionDetails, canAssignTemplate } = ui;
   const activity = progress(client.week);
   const latest = [...client.measurements].sort((a, b) => b.date.localeCompare(a.date))[0];
   const next = upcomingEvents(data.agenda).find(item => item.clientId === client.id);
@@ -172,7 +172,9 @@ export function clientProfile({ client, data, ui, signedIn, googleLoginEnabled }
     '<div class="workspace-grid"><section class="card glass-panel"><div class="card-head"><h2>Semana ' + client.week.number +
     '</h2>' + badge(client.week) + '</div><div class="profile-progress"><strong>' + activity.percent + '%</strong><span>' +
     activity.text + '</span></div><span class="client-meter"><i style="width:' + activity.percent + '%"></i></span><div class="actions profile-actions">' +
-    btn('Ver rutina', 'view', '', '0') + btn('Revisión semanal', 'view', '', '4') + '</div></section>' +
+    btn('Ver rutina', 'view', '', '0') +
+    (canAssignTemplate(client) ? btn('Asignar plantilla', 'assign-client-template', client.week.exercises.length ? '' : 'primary') : '') +
+    btn('Revisión semanal', 'view', '', '4') + '</div></section>' +
     '<section class="card glass-panel"><h2>Próxima cita</h2>' +
     (next ? eventItem(next, true) : '<p class="muted">Aún no hay citas programadas.</p>') + '</section></div>' +
     '<div class="workspace-grid"><section class="card glass-panel"><h2>Objetivo</h2><p class="record">' +

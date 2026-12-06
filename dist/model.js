@@ -12,12 +12,14 @@ export const starterExercises = [
   id: 'starter-exercise-' + groupIndex + '-' + index, name, group, coachNote: '', videoId: ''
 })));
 
-export const sections = ['Entrenamiento','Alimentación','Mi evolución','Mediciones','Revisión semanal','Guías y recursos'];
+export const sections = ['Entrenamiento','Alimentación','Mi evolución','Mediciones','Revisión semanal'];
 export const uid = () => globalThis.crypto.randomUUID();
 export const maxSets = 30;
 const blankSet = () => ({ weight: '', reps: '', rpe: '', rir: '', done: false });
 const blankSets = count => Array.from({ length: count }, blankSet);
 export const hasSetLog = set => set.done || [set.weight, set.reps, set.rpe, set.rir].some(value => value != null && value !== '');
+export const canAssignTemplate = client => client?.week.status === 'active' &&
+  !client.week.exercises.some(exercise => exercise.legacy || exercise.comment || exercise.sets.some(hasSetLog));
 
 export function updateExercise(exercise, plan) {
   const count = Number(plan.setCount);

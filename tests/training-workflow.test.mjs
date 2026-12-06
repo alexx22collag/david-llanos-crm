@@ -78,3 +78,23 @@ test('el entrenador puede guardar un catálogo y añadir más de treinta prestac
   const member = { role: 'client', clientId: saved.clients[0].id };
   assert.equal(view({ data: saved, access: member }).data.exerciseCatalog, undefined);
 });
+
+test('el cliente recibe solo los vídeos de su rutina actual', () => {
+  const data = { version: 1, ...demoContent() };
+  const client = data.clients[2];
+  const exercise = client.week.exercises[0];
+  const archived = client.history[0].exercises[0];
+  exercise.videoId = 'current-video';
+  archived.videoId = 'past-video';
+  data.resources.push(
+    { id: 'current-video', type: 'video', link: '/api/videos/current.mp4' },
+    { id: 'past-video', type: 'video', link: '/api/videos/past.mp4' },
+    { id: 'nutrition', type: 'nutrition', link: 'https://example.test' }
+  );
+  const session = { data, access: { role: 'client', clientId: client.id } };
+  const projected = view(session).data;
+  assert.deepEqual(projected.resources.map(item => item.id), ['current-video']);
+  const path = ['clients', 0, 'week', 'exercises', 0, 'sets', 0, 'reps'];
+  assert.equal(updateWorkspace(session, { changes: [{ path, value: '10' }] }, 'coach@example.test')
+    .clients[2].week.exercises[0].sets[0].reps, '10');
+});
