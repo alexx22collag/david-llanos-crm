@@ -161,7 +161,7 @@ export function reviewInbox({ data, ui, filter }) {
     })[filter] + '</strong></div>') + '</section>';
 }
 
-export function clientProfile({ client, data, ui, signedIn }) {
+export function clientProfile({ client, data, ui, signedIn, googleLoginEnabled }) {
   const { btn, esc, initials, badge, progress, eventItem, number } = ui;
   const activity = progress(client.week);
   const latest = [...client.measurements].sort((a, b) => b.date.localeCompare(a.date))[0];
@@ -182,7 +182,7 @@ export function clientProfile({ client, data, ui, signedIn }) {
     esc(client.coachNotes || 'Añade observaciones desde Editar ficha.') + '</p></section></div>' +
     (signedIn ? '<section class="card glass-panel"><div class="card-head"><h2>Acceso a la app</h2><span class="badge ' +
       (client.accessEnabled ? 'green">Habilitado' : 'gray">Sin acceso') + '</span></div><p>' + esc(client.email) +
-      '</p><p class="muted">Entra con su correo y contraseña, o con Google si usa ese mismo correo.</p><div class="actions">' +
+      '</p><p class="muted">Entra con su correo y contraseña' + (googleLoginEnabled ? ', o con Google si usa ese mismo correo.' : '.') + '</p><div class="actions">' +
       btn(client.accessEnabled ? 'Compartir invitación' : 'Habilitar acceso e invitar', 'invite-client', 'primary') +
       (client.accessEnabled ? btn('Nueva contraseña temporal', 'reset-password') + btn('Revocar acceso', 'revoke-access') : '') +
       '</div></section>' : '');

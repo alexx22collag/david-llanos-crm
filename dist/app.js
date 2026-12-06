@@ -118,9 +118,9 @@ async function persist(change, selectedId, retry = false) {
     return false;
   }
 }
-function commit(change) {
+function commit(change, { retry = false } = {}) {
   const selectedId = clientId;
-  const save = pendingSave.then(() => persist(change, selectedId));
+  const save = pendingSave.then(() => persist(change, selectedId, retry));
   pendingSave = save.catch(() => {});
   return save;
 }
@@ -232,9 +232,10 @@ function setTable(e, editable, previous) {
     const rowHeader = '<th scope="row" role="rowheader"><span class="set-cell-label" aria-hidden="true">Serie </span>' + n + '</th>';
     const cell = (heading, value) => '<td role="cell"><span class="set-cell-label" aria-hidden="true">' + heading + '</span>' + value + '</td>';
     const values = setFields.map(({ name, heading, label, min, max, step, mode }) => {
+      const displayed = editable && name === 'weight' && set.weight === '' ? (e.target ?? '') : set[name];
       const value = editable
         ? '<input type="number" min="' + min + '" max="' + max + '" step="' + step + '" inputmode="' + mode +
-          '" aria-label="' + label + ', serie ' + n + ' de ' + esc(e.name) + '" value="' + esc(set[name]) + '"' + attrs + ' data-field="' + name + '">'
+          '" aria-label="' + label + ', serie ' + n + ' de ' + esc(e.name) + '" value="' + esc(displayed) + '"' + attrs + ' data-field="' + name + '">'
         : (set[name] === '' ? '—' : number(set[name]));
       return cell(heading, value);
     }).join('');
@@ -290,7 +291,7 @@ function training(c) {
   const coachEdit = role === 'coach' && w.status === 'active';
   const { text, percent } = weeklyProgress(w);
   return '<div class="grid"><div><section class="card"><div class="card-head"><h2>Rutina asignada</h2>'+badge(w)+'</div>'+
-    (editable && days.length ? '<p data-save-status role="status" class="footer-note">' + (unsavedSeries.size ? 'Registros pendientes.' : '') + '</p>' + '<div data-retry-series ' + (unsavedSeries.size ? '' : 'hidden') + '>' + btn('Reintentar registros pendientes','retry-series') + '</div>' + '<p class="footer-note">RPE: esfuerzo percibido de 1 a 10. RIR: repeticiones que te quedaban.</p>' : '')+
+    (editable && days.length ? '<p data-save-status role="status" class="footer-note">' + (unsavedSeries.size ? 'Registros pendientes.' : '') + '</p>' + '<div data-retry-series ' + (unsavedSeries.size ? '' : 'hidden') + '>' + btn('Reintentar registros pendientes','retry-series') + '</div>' + '<p class="footer-note">RPE: esfuerzo percibido de 1 a 10. RIR: repeticiones que te quedaban. El 1RM se estima con carga, repeticiones y RIR, hasta 12 repeticiones estimadas al fallo.</p>' : '')+
     (days.length ? '<div class="day-tabs" aria-label="Días de entrenamiento">'+days.map(d => '<button data-action="day" data-value="'+esc(d)+'" aria-pressed="'+(d===selected)+'" class="'+(d===selected?'active':'')+'">'+esc(d)+'</button>').join('')+'</div><div>'+
       w.exercises.filter(e => e.day === selected).map(e => exercise(e, editable, coachEdit, editable ? previousExercise(c.history, e) : undefined)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
     '<aside><div class="week-banner"><h2>Semana '+w.number+'</h2><p data-series-progress>'+text+'</p><div class="progress" role="progressbar" aria-label="Series completadas" aria-valuenow="'+percent+'"><span style="width:'+percent+'%"></span></div></div>'+
@@ -403,7 +404,7 @@ function render() {
     templates: templatesPage,
     clients: () => clientDirectory({ data, ui: coachUi, query: clientQuery, filter: clientFilter }),
     reviews: () => reviewInbox({ data, ui: coachUi, filter: reviewFilter }),
-    profile: () => clientProfile({ client: c, data, ui: coachUi, signedIn: ['google', 'cloudflare'].includes(authMode) })
+    profile: () => clientProfile({ client: c, data, ui: coachUi, signedIn: ['google', 'cloudflare'].includes(authMode), googleLoginEnabled })
   }[view];
   const content = coachView ? coachView() :
     head(index === 5 && role === 'coach' ? 'Biblioteca' : esc(c.name),sections[index],captions[index],action) +
@@ -525,7 +526,7 @@ function invitationDialog(item, credential = null) {
       'Al entrar te pedirá crear tu propia contraseña. La temporal caduca el ' + date(new Date(credential.expires).toISOString()) + '.\n' +
       'Si prefieres usar Google, también puedes entrar con la cuenta de Google de ' + item.email + '.'
     : 'Hola, ' + item.name + '.\n\nYa tienes acceso a David Llanos Coaching. Entra en ' + location.origin + '/ con tu correo ' +
-      item.email + ' (con tu contraseña, o con Google si usas ese correo).';
+      item.email + (googleLoginEnabled ? ' (con tu contraseña, o con Google si usas ese correo).' : ' (con tu contraseña).');
   const email = 'mailto:' + address + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(invite);
   const gmail = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(item.email) +
     '&su=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(invite);
@@ -708,7 +709,10 @@ document.addEventListener('click', async event => {
     case 'reset-password':
       if (role === 'coach' && session) {
         const enabling = !c.accessEnabled;
-        if (enabling && !(await commit((_, item) => { item.accessEnabled = true; }))) break;
+        if (enabling && !(await commit((_, item) => {
+          if (!item || item.email !== c.email) throw Error('La ficha cambió. Vuelve a abrirla para invitar al cliente.');
+          item.accessEnabled = true;
+        }, { retry: true }))) break;
         render();
         if (enabling || action === 'reset-password') await showInvitation(client());
         else invitationDialog(client());
@@ -774,7 +778,12 @@ async function saveSeries(key, edit) {
       const exercise = c?.week.exercises.find(item => item.id === edit.exercise);
       if (c?.week.number !== edit.week || c.week.status !== 'active' || !exercise) throw Error('Esa semana ya no admite cambios.');
       if (edit.field === 'comment') exercise.comment = edit.value;
-      else exercise.sets[Number(edit.set)][edit.field] = edit.value;
+      else {
+        const set = exercise.sets[Number(edit.set)];
+        set[edit.field] = edit.value;
+        if ((edit.field === 'reps' || edit.field === 'done') && set.weight === '' &&
+            (set.reps !== '' || set.done) && edit.displayedWeight !== '') set.weight = edit.displayedWeight;
+      }
     }, edit.id, true);
   });
   pendingSave = save.catch(() => {});
@@ -812,7 +821,8 @@ document.addEventListener('input', async event => {
     const value = field === 'done' ? el.checked : el.value;
     const week = client().week.number;
     const key = JSON.stringify([clientId, week, exercise, set, field]);
-    const edit = { id: clientId, week, field, set, exercise, value, el };
+    const displayedWeight = el.closest('tr')?.querySelector('[data-field="weight"]')?.value ?? '';
+    const edit = { id: clientId, week, field, set, exercise, value, displayedWeight, el };
     unsavedSeries.set(key, edit);
     await saveSeries(key, edit);
   }

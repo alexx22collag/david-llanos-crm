@@ -36,6 +36,8 @@ test('la revisión archiva la carga anterior y aplica las decisiones a la nueva 
   assert.equal(client.history[0].exercises[0].target, old);
   assert.equal(client.week.exercises[0].target, '15');
   assert.equal(client.week.exercises[0].sets[0].weight, '');
-  assert.equal(estimatedRM({ weight: '60', reps: '10' }), 80);
-  assert.equal(estimatedRM({ weight: '60', reps: '15' }), null);
+  assert.equal(estimatedRM({ weight: '60', reps: '10', rir: '2' }), 84);
+  assert.equal(estimatedRM({ weight: '60', reps: '15', rir: '0' }), null);
+  assert.equal(estimatedRM({ weight: '60', reps: '10', rir: '' }), null);
+  assert.equal(estimatedRM({ weight: '60', reps: '1', rir: '0' }), 60);
 });

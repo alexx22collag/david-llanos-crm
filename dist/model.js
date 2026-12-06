@@ -140,8 +140,12 @@ export function approveWeek(client,feedback){if(client.week.status!=='submitted'
 export function estimatedRM(set) {
   const kg = Number(set.weight);
   const reps = Number(set.reps);
-  if (!(kg > 0) || !Number.isInteger(reps) || reps < 1 || reps > 12) return null;
-  return reps === 1 ? kg : Math.round(kg * (1 + reps / 30) * 10) / 10;
+  if (set.rir === '' || set.rir == null) return null;
+  const rir = Number(set.rir);
+  const estimatedRepsToFailure = reps + rir;
+  if (!(kg > 0) || !Number.isInteger(reps) || reps < 1 ||
+      !Number.isInteger(rir) || rir < 0 || estimatedRepsToFailure > 12) return null;
+  return estimatedRepsToFailure === 1 ? kg : Math.round(kg * (1 + estimatedRepsToFailure / 30) * 10) / 10;
 }
 
 export function finishReview(client, feedback, decisions) {
