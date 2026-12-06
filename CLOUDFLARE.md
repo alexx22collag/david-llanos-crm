@@ -37,3 +37,11 @@ El Worker sirve la PWA de `dist/`, usa D1 para el estado y las cuentas, y R2 par
 - Repetir las pruebas de acceso, revocación y vídeo en el Worker alojado con datos ficticios. Medir el tiempo de CPU de los flujos de contraseña con el plan del Worker elegido.
 
 El cambio de contraseña del administrador se gestiona sustituyendo el hash secreto del Worker. Esto invalida las sesiones de administrador anteriores. La primera prueba comienza con una D1 vacía. La importación de Excel requiere revisar primero un fichero de muestra.
+
+## Preview conectado a Cloudflare
+
+El Preview llamado prueba tiene su propia D1 (dltraining-db-preview) y su propio bucket privado R2 Standard (dltraining-videos-preview). El bloque previews de Wrangler mantiene estos recursos separados de la configuración principal. El esquema inicial se aplicó en la consola de D1 para pruebas.
+
+- URL: https://prueba-dl-training.alex22collagdev.workers.dev
+- La contraseña del administrador de pruebas se guarda en el archivo local ignorado por Git .local/cloudflare-preview-admin.txt. El Worker solo recibe su hash como secreto.
+- Para actualizar el mismo Preview desde una sesión de Wrangler autorizada, utiliza el mismo nombre (prueba) y conserva el origen y los secretos del Preview.
