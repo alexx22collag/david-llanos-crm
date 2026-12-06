@@ -162,7 +162,7 @@ export function reviewInbox({ data, ui, filter }) {
 }
 
 export function clientProfile({ client, data, ui, signedIn, googleLoginEnabled }) {
-  const { btn, esc, initials, badge, progress, eventItem, number } = ui;
+  const { btn, esc, initials, badge, progress, eventItem, number, subscriptionDetails } = ui;
   const activity = progress(client.week);
   const latest = [...client.measurements].sort((a, b) => b.date.localeCompare(a.date))[0];
   const next = upcomingEvents(data.agenda).find(item => item.clientId === client.id);
@@ -180,6 +180,7 @@ export function clientProfile({ client, data, ui, signedIn, googleLoginEnabled }
     (latest ? number(latest.weight) + ' kg' : 'Sin mediciones') + '</p>' + btn('Ver evolución', 'view', '', '2') +
     '</section><section class="card glass-panel"><h2>Notas privadas</h2><p class="record">' +
     esc(client.coachNotes || 'Añade observaciones desde Editar ficha.') + '</p></section></div>' +
+    '<section class="card glass-panel"><h2>Plan contratado</h2>' + subscriptionDetails(client.subscription) + '</section>' +
     (signedIn ? '<section class="card glass-panel"><div class="card-head"><h2>Acceso a la app</h2><span class="badge ' +
       (client.accessEnabled ? 'green">Habilitado' : 'gray">Sin acceso') + '</span></div><p>' + esc(client.email) +
       '</p><p class="muted">Entra con su correo y contraseña' + (googleLoginEnabled ? ', o con Google si usa ese mismo correo.' : '.') + '</p><div class="actions">' +

@@ -51,6 +51,7 @@ function migrateExercise(exercise) {
 export function migrateTraining(data) {
   data.agenda ??= [];
   data.templates ??= [];
+  data.plans ??= [];
   data.resources ??= [
     { id: 'example-squat', type: 'video', title: 'Sentadilla: técnica y variantes', note: 'Demostración de CrossFit, en inglés.', link: 'https://www.crossfit.com/essentials/foundational-movement-squat-what-is-a-squat' },
     { id: 'example-deadlift', type: 'video', title: 'Peso muerto convencional', note: 'Demostración de CrossFit, en inglés.', link: 'https://www.crossfit.com/essentials/the-deadlift-crossfit-foundational-movement' },
@@ -137,15 +138,30 @@ export function returnWeek(client, note) {
   client.week.revisionNote = note.trim();
 }
 export function approveWeek(client,feedback){if(client.week.status!=='submitted')throw Error('El cliente debe enviar la revisión primero.');client.week.status='approved';client.week.feedback=feedback.trim();}
-export function estimatedRM(set) {
+export const rmFormulas = { epley: 'Epley', brzycki: 'Brzycki' };
+export const planPeriods = { month: 'Mensual', week: 'Semanal', quarter: 'Trimestral', year: 'Anual', once: 'Pago único' };
+
+export function rmSettings(input) {
+  const maxReps = Number(input?.maxReps);
+  return {
+    formula: Object.hasOwn(rmFormulas, input?.formula) ? input.formula : 'epley',
+    includeRir: input?.includeRir !== false,
+    maxReps: Number.isInteger(maxReps) && maxReps >= 1 && maxReps <= 12 ? maxReps : 12
+  };
+}
+
+export function estimatedRM(set, input) {
+  const { formula, includeRir, maxReps } = rmSettings(input);
   const kg = Number(set.weight);
   const reps = Number(set.reps);
-  if (set.rir === '' || set.rir == null) return null;
-  const rir = Number(set.rir);
+  if (includeRir && (set.rir === '' || set.rir == null)) return null;
+  const rir = includeRir ? Number(set.rir) : 0;
   const estimatedRepsToFailure = reps + rir;
   if (!(kg > 0) || !Number.isInteger(reps) || reps < 1 ||
-      !Number.isInteger(rir) || rir < 0 || estimatedRepsToFailure > 12) return null;
-  return estimatedRepsToFailure === 1 ? kg : Math.round(kg * (1 + estimatedRepsToFailure / 30) * 10) / 10;
+      !Number.isInteger(rir) || rir < 0 || estimatedRepsToFailure > maxReps) return null;
+  if (estimatedRepsToFailure === 1) return kg;
+  const estimate = formula === 'brzycki' ? kg * 36 / (37 - estimatedRepsToFailure) : kg * (1 + estimatedRepsToFailure / 30);
+  return Math.round(estimate * 10) / 10;
 }
 
 export function finishReview(client, feedback, decisions) {

@@ -1,3 +1,4 @@
+import { planPeriods, rmSettings } from './dist/model.js';
 import { applyStateChanges } from './dist/state-changes.js';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeEmail } from './auth.mjs';
@@ -62,7 +63,7 @@ export function view(session) {
   const { data, access, revision } = session;
   const cleanCoach = ({ googleSubject, ...item }) => item;
   const filtered = access.role === 'coach' ? { ...data, clients: data.clients.map(cleanCoach) } :
-    { ...data, clients: [clientProjection(data.clients.find(item => item.id === access.clientId))], agenda: [], templates: [] };
+    { ...data, clients: [clientProjection(data.clients.find(item => item.id === access.clientId))], agenda: [], templates: [], plans: [], rmSettings: rmSettings(data.rmSettings) };
   return { user: access, data: filtered, revision };
 }
 
@@ -79,6 +80,17 @@ export function updateWorkspace(session, incoming, adminEmail) {
     ) };
   } else {
     if (!Array.isArray(incoming.resources) || !Array.isArray(incoming.agenda)) throw Error('Formato de datos no válido.');
+    const plans = incoming.plans ?? data.plans ?? [];
+    if (!Array.isArray(plans) || plans.length > 200 ||
+        new Set(plans.map(plan => plan?.id)).size !== plans.length ||
+        plans.some(plan => typeof plan?.id !== 'string' || typeof plan.name !== 'string' ||
+          !plan.name.trim() || plan.name.length > 100 || !Number.isSafeInteger(plan.priceCents) ||
+          plan.priceCents < 0 || plan.priceCents > 99999900 || !Object.hasOwn(planPeriods, plan.period) ||
+          !Array.isArray(plan.includes) || plan.includes.length > 30 ||
+          plan.includes.some(item => typeof item !== 'string' || !item.trim() || item.length > 240))) {
+      throw Error('Hay una tarifa con datos no válidos.');
+    }
+    const catalog = new Map(plans.map(plan => [plan.id, plan]));
     const previous = new Map(data.clients.map(item => [item.id, item]));
     const emails = new Set();
     const ids = new Set();
@@ -92,9 +104,13 @@ export function updateWorkspace(session, incoming, adminEmail) {
       ids.add(item.id);
       const prior = previous.get(item.id);
       const bound = normalizeEmail(prior?.email) === email ? prior.googleSubject : undefined;
-      return { ...item, email, accessEnabled: item.accessEnabled === true, ...(bound ? { googleSubject: bound } : {}) };
+      const { subscription: requested, ...profile } = item;
+      const priorPlan = prior?.subscription;
+      const subscription = requested?.id === priorPlan?.id ? priorPlan : catalog.get(requested?.id);
+      if (requested && !subscription) throw Error('Elige un plan válido del catálogo.');
+      return { ...profile, ...(subscription ? { subscription } : {}), email, accessEnabled: item.accessEnabled === true, ...(bound ? { googleSubject: bound } : {}) };
     });
-    next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []) };
+    next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []), plans, rmSettings: rmSettings(incoming.rmSettings ?? data.rmSettings) };
   }
   return next;
 }

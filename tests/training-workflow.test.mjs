@@ -41,3 +41,26 @@ test('la revisión archiva la carga anterior y aplica las decisiones a la nueva 
   assert.equal(estimatedRM({ weight: '60', reps: '10', rir: '' }), null);
   assert.equal(estimatedRM({ weight: '60', reps: '1', rir: '0' }), 60);
 });
+
+test('la tarifa asignada conserva sus condiciones y el cliente solo ve su plan', () => {
+  const data = { version: 1, ...demoContent() };
+  const coach = { role: 'coach', email: 'coach@example.test' };
+  const input = structuredClone(data);
+  const plan = { id: 'plan-test', name: 'Seguimiento', priceCents: 5000, period: 'month', includes: ['Rutina y revisión semanal'] };
+  input.plans = [plan];
+  input.clients[0].subscription = { id: plan.id, priceCents: 1 };
+  input.rmSettings = { formula: 'brzycki', includeRir: false, maxReps: 10 };
+  const assigned = updateWorkspace({ data, access: coach }, input, coach.email);
+  assert.deepEqual(assigned.clients[0].subscription, plan);
+  const changed = structuredClone(assigned);
+  changed.plans[0].priceCents = 6000;
+  const saved = updateWorkspace({ data: assigned, access: coach }, changed, coach.email);
+  assert.equal(saved.clients[0].subscription.priceCents, 5000);
+  const projection = view({ data: saved, access: { role: 'client', clientId: saved.clients[0].id } }).data;
+  assert.deepEqual(projection.plans, []);
+  assert.equal(projection.clients[0].subscription.priceCents, 5000);
+  assert.equal(estimatedRM({ weight: '60', reps: '10', rir: '' }, projection.rmSettings), 80);
+  assert.throws(() => updateWorkspace({ data: saved, access: { role: 'client', clientId: saved.clients[0].id } }, {
+    changes: [{ path: ['clients', 0, 'subscription', 'priceCents'], value: 1 }]
+  }, coach.email));
+});
