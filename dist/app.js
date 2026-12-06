@@ -27,6 +27,7 @@ let clientFilter = 'all';
 let reviewFilter = 'submitted';
 let editingTemplateId = '';
 let catalogGroup = '';
+let managementOpen = false;
 let agendaFilter = 'all';
 let authMode = '';
 let videoGroup = '';
@@ -127,6 +128,7 @@ function commit(change, { retry = false } = {}) {
   return save;
 }
 function navigate(to) {
+  if (managementPages.includes(to)) managementOpen = true;
   view = to;
   day = '';
   render();
@@ -437,6 +439,18 @@ function exerciseCatalogPage() {
 }
 const coachPages = { home: 'Inicio', agenda: 'Agenda', clients: 'Clientes', reviews: 'Revisiones', templates: 'Rutinas', exercises: 'Ejercicios', plans: 'Tarifas' };
 
+const managementPages = ['templates', 'exercises', 'plans'];
+const compactSidebar = () => window.matchMedia('(max-width: 700px)').matches;
+
+function managementNav() {
+  const active = managementPages.includes(view);
+  return '<details class="nav-group' + (active ? ' nav-group-current' : '') + '"' +
+    (managementOpen && !compactSidebar() ? ' open' : '') + '><summary>' +
+    '<span class="nav-group-symbol" aria-hidden="true">⚙</span><span>Gestión</span>' +
+    '<span class="nav-group-chevron" aria-hidden="true"></span></summary><div class="nav-group-items">' +
+    managementPages.map(value => navButton(coachPages[value], value, view === value)).join('') + '</div></details>';
+}
+
 function render() {
   const c = client();
   const isHome = view === 'home' && role === 'coach';
@@ -468,8 +482,9 @@ function render() {
   const clientTabs = role === 'coach' && inClient
     ? '<nav class="record-nav" aria-label="Ficha del cliente">' + navButton('Ficha','profile') + sections.slice(0, 5).map(navButton).join('') + '</nav>' : '';
   const navigation = role === 'coach'
-    ? Object.entries(coachPages).map(([value, label]) => navButton(label, value, view === value || (value === 'clients' && inClient), value)).join('') +
-      navButton('Recursos', '5', view === '5', 'resources')
+    ? Object.entries(coachPages).filter(([value]) => !managementPages.includes(value))
+      .map(([value, label]) => navButton(label, value, view === value || (value === 'clients' && inClient), value)).join('') +
+      navButton('Recursos', '5', view === '5', 'resources') + managementNav()
     : sections.map(navButton).join('') + navButton('Mi plan', '6', view === '6');
   const breadcrumb = isManagement ? coachPages[view] : isProfile ? esc(c.name) :
     (inClient ? esc(c.name) + ' / ' : '') + (sections[index] || 'Mi plan');
@@ -683,7 +698,24 @@ async function copyAppointment() {
   }
 }
 
+document.addEventListener('toggle', event => {
+  if (event.target.matches?.('.nav-group') && event.target.isConnected && !compactSidebar()) {
+    managementOpen = event.target.open;
+  }
+}, true);
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const group = event.target.closest?.('.nav-group[open]');
+  if (group) {
+    group.open = false;
+    group.querySelector('summary').focus();
+  }
+});
 document.addEventListener('click', async event => {
+  if (compactSidebar() && !event.target.closest('.nav-group')) {
+    const group = app.querySelector('.nav-group[open]');
+    if (group) group.open = false;
+  }
   const button = event.target.closest('[data-action]');
   if (!button) return;
   const {action,value} = button.dataset;

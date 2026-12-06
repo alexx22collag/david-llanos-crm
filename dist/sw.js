@@ -1,4 +1,4 @@
-const cacheName = 'dl-coaching-v16';
+const cacheName = 'dl-coaching-v17';
 const assets = ['./', './index.html', './privacidad.html', './terminos.html', './app.js', './state-changes.js', './demo-content.js', './model.js', './agenda.js', './coach.js', './styles.css', './dashboard.css', './david-llanos-lockup.jpg', './google-g.png', './favicon-32.png', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
