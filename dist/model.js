@@ -1,3 +1,17 @@
+export const muscleGroups = ['Pecho', 'Espalda', 'Hombros', 'Brazos', 'Piernas y glúteos', 'Core', 'Movilidad'];
+export const starterExercises = [
+  ['Pecho', ['Press de banca', 'Press inclinado', 'Aperturas en polea']],
+  ['Espalda', ['Jalón al pecho', 'Remo con mancuerna', 'Remo sentado']],
+  ['Hombros', ['Press militar', 'Elevación lateral', 'Face pull']],
+  ['Brazos', ['Extensión de tríceps', 'Curl de bíceps']],
+  ['Piernas y glúteos', ['Sentadilla con barra', 'Prensa de piernas', 'Zancada atrás', 'Extensión de rodilla',
+    'Elevación de gemelos', 'Peso muerto rumano', 'Hip thrust', 'Curl femoral', 'Sentadilla búlgara', 'Abducción de cadera']],
+  ['Core', ['Plancha frontal', 'Plancha lateral', 'Pallof press']],
+  ['Movilidad', ['Rotaciones torácicas', 'Movilidad de tobillo']]
+].flatMap(([group, names], groupIndex) => names.map((name, index) => ({
+  id: 'starter-exercise-' + groupIndex + '-' + index, name, group, coachNote: '', videoId: ''
+})));
+
 export const sections = ['Entrenamiento','Alimentación','Mi evolución','Mediciones','Revisión semanal','Guías y recursos'];
 export const uid = () => globalThis.crypto.randomUUID();
 export const maxSets = 30;

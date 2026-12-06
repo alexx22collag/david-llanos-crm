@@ -1,8 +1,8 @@
 import { stateChanges } from './state-changes.js';
-import { demoContent, muscleGroups, templatePlans } from './demo-content.js';
+import { demoContent, templatePlans } from './demo-content.js';
 import {
   sections, uid, freshWeek, seed, submitWeek, returnWeek, archiveWeek,
-  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings
+  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises
 } from './model.js';
 import { dateKey, localDate, monthDays, shiftMonth, eventTypes, webLink, eventCalendar, eventMessage } from './agenda.js';
 import { dashboard, clientDirectory, directoryRows, reviewInbox, clientProfile, appointmentStatus } from './coach.js';
@@ -26,6 +26,7 @@ let clientQuery = '';
 let clientFilter = 'all';
 let reviewFilter = 'submitted';
 let editingTemplateId = '';
+let catalogGroup = '';
 let agendaFilter = 'all';
 let authMode = '';
 let videoGroup = '';
@@ -379,6 +380,16 @@ function subscriptionDetails(plan) {
   return '<h3>' + esc(plan.name) + '</h3><p>' + price + ' · ' + esc(planPeriods[plan.period]) + '</p>' +
     (plan.includes.length ? '<ul class="plan-includes">' + plan.includes.map(item => '<li>' + esc(item) + '</li>').join('') + '</ul>' : '');
 }
+function benefitRow(value = '') {
+  return '<div class="benefit-row" data-benefit-row>' +
+    '<input aria-label="Prestación" name="benefit" maxlength="240" value="' + esc(value) + '" placeholder="Ej. Revisión semanal">' +
+    '<button type="button" class="btn" aria-label="Quitar prestación" data-action="remove-benefit">−</button></div>';
+}
+function benefitFields(includes) {
+  return '<fieldset class="full plan-benefits" data-benefits><legend>Qué incluye</legend>' +
+    '<div data-benefit-list>' + (includes?.length ? includes : ['']).map(benefitRow).join('') + '</div>' +
+    btn('+ Añadir prestación','add-benefit') + '</fieldset>';
+}
 function plansPage() {
   return head('', 'Tarifas', '', btn('+ Nueva tarifa', 'edit-plan', 'primary')) +
     '<div class="workspace-grid">' + ((data.plans || []).map(plan =>
@@ -409,7 +420,22 @@ function templatesPage() {
       '<div class="actions">' + btn('Editar','template-exercise','',index) + btn('Quitar','remove-template-exercise','danger',index) +
       '</div></article>').join('') || empty('Añade el primer ejercicio.')) + '</section>' : '');
 }
-const coachPages = { home: 'Inicio', agenda: 'Agenda', clients: 'Clientes', reviews: 'Revisiones', templates: 'Rutinas', plans: 'Tarifas' };
+function catalog() {
+  return data.exerciseCatalog ?? starterExercises;
+}
+function exerciseCatalogPage() {
+  const groups = catalogGroup ? [catalogGroup] : muscleGroups;
+  return head('', 'Ejercicios', 'Organiza los ejercicios que asignas a tus clientes.', btn('+ Nuevo ejercicio','catalog-exercise','primary')) +
+    '<section class="card">' + selectField('catalog-group','Grupo muscular',[['','Todos'],...muscleGroups.map(group => [group,group])],catalogGroup) +
+    '</section><div class="workspace-grid">' + groups.map(group => {
+      const items = catalog().filter(item => item.group === group).sort((a,b) => a.name.localeCompare(b.name,'es'));
+      return '<section class="card glass-panel"><h2>' + esc(group) + '</h2>' +
+        (items.map(item => '<article class="library-item"><div><h3>' + esc(item.name) + '</h3>' +
+          (item.coachNote ? '<p class="muted">' + esc(item.coachNote) + '</p>' : '') + '</div>' +
+          btn('Editar','catalog-exercise','',item.id) + '</article>').join('') || empty('Aún no hay ejercicios.')) + '</section>';
+    }).join('') + '</div>';
+}
+const coachPages = { home: 'Inicio', agenda: 'Agenda', clients: 'Clientes', reviews: 'Revisiones', templates: 'Rutinas', exercises: 'Ejercicios', plans: 'Tarifas' };
 
 function render() {
   const c = client();
@@ -430,6 +456,7 @@ function render() {
     agenda: agendaPage,
     templates: templatesPage,
     plans: plansPage,
+    exercises: exerciseCatalogPage,
     clients: () => clientDirectory({ data, ui: coachUi, query: clientQuery, filter: clientFilter }),
     reviews: () => reviewInbox({ data, ui: coachUi, filter: reviewFilter }),
     profile: () => clientProfile({ client: c, data, ui: coachUi, signedIn: ['google', 'cloudflare'].includes(authMode), googleLoginEnabled })
@@ -475,8 +502,16 @@ function exerciseDialog(id) {
   dialog(e?'Editar ejercicio':'Añadir ejercicio', exerciseFields(e, day || client().week.exercises[0]?.day),
     'exercise','Guardar ejercicio',e?.id);
 }
+function catalogOptions(group) {
+  return [['','Elegir ejercicio'], ...catalog().filter(item => !group || item.group === group)
+    .sort((a,b) => a.name.localeCompare(b.name,'es')).map(item => [item.id,item.name])];
+}
 function exerciseFields(e, defaultDay) {
-  return field('day','Día','required maxlength="80" placeholder="Día 1 · Tren inferior"',e?.day || defaultDay)+
+  const selected = catalog().find(item => item.id === e?.exerciseId && item.name === e.name);
+  const group = selected?.group || e?.muscleGroup || '';
+  return selectField('exerciseGroup','Filtrar por grupo muscular',[['','Todos'],...muscleGroups.map(item => [item,item])],group) +
+    selectField('catalogExercise','Elegir del catálogo',catalogOptions(group),selected?.id) +
+    field('day','Día','required maxlength="80" placeholder="Día 1 · Tren inferior"',e?.day || defaultDay)+
     field('name','Ejercicio','required maxlength="100"',e?.name)+
     field('setCount','Número de series','required type="number" min="1" max="'+maxSets+'" step="1" inputmode="numeric"',e?.sets?.length ?? e?.setCount ?? 3)+
     field('targetReps','Repeticiones objetivo por serie','required maxlength="40" placeholder="10 o 8–12"',e?.targetReps)+
@@ -486,6 +521,16 @@ function exerciseFields(e, defaultDay) {
     area('coachNote','Indicaciones para el cliente',e?.coachNote,'maxlength="800" placeholder="Ej. Baja lento y mantén la técnica."');
 }
 
+function exercisePlan(values, existing) {
+  const { exerciseGroup, catalogExercise, ...details } = values;
+  const item = catalog().find(entry => entry.id === catalogExercise && entry.name === values.name) ||
+    catalog().find(entry => entry.id === existing?.exerciseId && entry.name === values.name);
+  return {
+    ...details, setCount: Number(values.setCount), restSeconds: Number(values.restSeconds),
+    restNote: values.restSeconds === '' ? existing?.restNote || '' : '',
+    exerciseId: item?.id || '', muscleGroup: item?.group || ''
+  };
+}
 function eventDialog(entry) {
   dialog(entry ? 'Editar cita' : 'Nueva cita',
     selectField('type', 'Tipo', Object.entries(eventTypes), entry?.type) +
@@ -767,13 +812,38 @@ document.addEventListener('click', async event => {
         '<p class="full muted">El cambio se aplica también a las estimaciones del historial.</p>', 'rm-settings');
       break;
     }
+    case 'catalog-exercise': {
+      const item = catalog().find(entry => entry.id === value);
+      dialog(item ? 'Editar ejercicio del catálogo' : 'Nuevo ejercicio del catálogo',
+        field('name','Nombre','required maxlength="100"',item?.name) +
+        selectField('group','Grupo muscular',muscleGroups.map(group => [group,group]),item?.group || catalogGroup || muscleGroups[0]) +
+        selectField('videoId','Vídeo de técnica',[['','Sin vídeo'],...data.resources.filter(resource => resource.type === 'video')
+          .map(resource => [resource.id,resource.title])],item?.videoId) +
+        area('coachNote','Indicaciones de técnica',item?.coachNote,'maxlength="800"'),
+        'catalog-exercise','Guardar ejercicio',item?.id);
+      break;
+    }
+    case 'add-benefit': {
+      const list = button.closest('[data-benefits]').querySelector('[data-benefit-list]');
+      list.insertAdjacentHTML('beforeend', benefitRow());
+      list.lastElementChild.querySelector('input').focus();
+      break;
+    }
+    case 'remove-benefit': {
+      const row = button.closest('[data-benefit-row]');
+      const previous = row.previousElementSibling || row.nextElementSibling;
+      const add = row.closest('[data-benefits]').querySelector('[data-action="add-benefit"]');
+      row.remove();
+      (previous?.querySelector('input') || add).focus();
+      break;
+    }
     case 'edit-plan': {
       const plan = data.plans?.find(item => item.id === value);
       dialog(plan ? 'Editar tarifa' : 'Nueva tarifa',
         field('name','Nombre','required maxlength="100"',plan?.name) +
         field('price','Precio (EUR)','type="number" required min="0" max="999999" step="0.01" inputmode="decimal"',plan ? (plan.priceCents / 100).toFixed(2) : '') +
         selectField('period','Periodicidad',Object.entries(planPeriods),plan?.period || 'month') +
-        area('includes','Qué incluye (una prestación por línea)',plan?.includes.join('\n'),'maxlength="7230"'),
+        benefitFields(plan?.includes),
         'edit-plan', 'Guardar tarifa', plan?.id);
       break;
     }
@@ -902,6 +972,26 @@ document.addEventListener('input', async event => {
   }
 });
 document.addEventListener('change', event => {
+  const field = event.target;
+  if (field.name === 'catalog-group') {
+    catalogGroup = field.value;
+    render();
+    document.querySelector('[name="catalog-group"]')?.focus();
+  }
+  if (field.name === 'exerciseGroup') {
+    const picker = field.form.elements.catalogExercise;
+    const value = picker.value;
+    picker.replaceChildren(...catalogOptions(field.value).map(([id,name]) => new Option(name,id)));
+    if ([...picker.options].some(option => option.value === value)) picker.value = value;
+  }
+  if (field.name === 'catalogExercise' && field.value) {
+    const item = catalog().find(entry => entry.id === field.value);
+    if (item) {
+      field.form.elements.name.value = item.name;
+      if (item.coachNote) field.form.elements.coachNote.value = item.coachNote;
+      if (item.videoId) field.form.elements.videoId.value = item.videoId;
+    }
+  }
   if (event.target.id === 'video-group') { videoGroup = event.target.value; render(); document.querySelector('#video-group')?.focus(); }
   if (event.target.name?.startsWith('decision-')) {
     const target = event.target.closest('fieldset').querySelector('input[type=number]');
@@ -931,6 +1021,8 @@ document.addEventListener('submit', async event => {
     return;
   }
   const fields = new FormData(form);
+  const benefits = fields.getAll('benefit').map(item => item.trim()).filter(Boolean);
+  fields.delete('benefit');
   const videoFile = fields.get('videoFile');
   fields.delete('videoFile');
   const values = Object.fromEntries([...fields].map(([key, value]) => [key, value.trim()]));
@@ -963,14 +1055,23 @@ document.addEventListener('submit', async event => {
         if (role !== 'coach') throw Error('Solo el entrenador puede configurar el cálculo.');
         next.rmSettings = rmSettings({ formula: values.formula, includeRir: values.includeRir === 'yes', maxReps: values.maxReps });
         break;
+      case 'catalog-exercise': {
+        if (role !== 'coach' || !values.name || !muscleGroups.includes(values.group)) throw Error('Indica el nombre y el grupo muscular.');
+        const items = next.exerciseCatalog ??= structuredClone(starterExercises);
+        const existing = items.find(item => item.id === form.dataset.id);
+        const item = { name: values.name, group: values.group, videoId: values.videoId, coachNote: values.coachNote };
+        if (existing) Object.assign(existing, item);
+        else items.push({ id: uid(), ...item });
+        if (catalogGroup) catalogGroup = item.group;
+        break;
+      }
       case 'edit-plan': {
         if (role !== 'coach') throw Error('Solo el entrenador puede configurar tarifas.');
-        const includes = values.includes.split(/\r?\n/).map(item => item.trim()).filter(Boolean);
         if (!values.name || !values.price || !Object.hasOwn(planPeriods, values.period) ||
-            includes.length > 30 || includes.some(item => item.length > 240)) throw Error('Revisa la tarifa y sus prestaciones.');
+            benefits.some(item => item.length > 240)) throw Error('Revisa la tarifa y sus prestaciones.');
         const plans = next.plans ??= [];
         const existing = plans.find(plan => plan.id === form.dataset.id);
-        const plan = { name: values.name, priceCents: Math.round(Number(values.price) * 100), period: values.period, includes };
+        const plan = { name: values.name, priceCents: Math.round(Number(values.price) * 100), period: values.period, includes: benefits };
         if (existing) Object.assign(existing, plan);
         else plans.push({ id: uid(), ...plan });
         break;
@@ -991,7 +1092,7 @@ document.addEventListener('submit', async event => {
         const index = form.dataset.id === '' ? template.plans.length : Number(form.dataset.id);
         if (kind === 'remove-template-exercise') template.plans.splice(index, 1);
         else {
-          const plan = { ...values, setCount: Number(values.setCount), restSeconds: Number(values.restSeconds) };
+          const plan = exercisePlan(values, template.plans[index]);
           createExercise(plan);
           template.plans[index] = plan;
         }
@@ -1022,11 +1123,7 @@ document.addEventListener('submit', async event => {
         if (![values.day, values.name, values.setCount, values.targetReps].every(Boolean)) throw Error('Completa los datos del ejercicio.');
         const index = c.week.exercises.findIndex(item => item.id === form.dataset.id);
         const existing = c.week.exercises[index];
-        const plan = {
-          ...values,
-          restSeconds: Number(values.restSeconds),
-          restNote: values.restSeconds === '' ? existing?.restNote || '' : ''
-        };
+        const plan = exercisePlan(values, existing);
         if (existing) c.week.exercises[index] = updateExercise(existing, plan);
         else c.week.exercises.push(createExercise(plan));
         break;
@@ -1111,7 +1208,7 @@ document.addEventListener('submit', async event => {
     if (kind === 'event') agendaDate = values.date;
     render();
   }
-  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión guardada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
+  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión guardada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
   if (kind === 'client' && inviting) await showInvitation(client());
 });
 

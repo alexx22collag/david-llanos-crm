@@ -1,4 +1,4 @@
-import { planPeriods, rmSettings } from './dist/model.js';
+import { muscleGroups, planPeriods, rmSettings } from './dist/model.js';
 import { applyStateChanges } from './dist/state-changes.js';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeEmail } from './auth.mjs';
@@ -63,7 +63,8 @@ export function view(session) {
   const { data, access, revision } = session;
   const cleanCoach = ({ googleSubject, ...item }) => item;
   const filtered = access.role === 'coach' ? { ...data, clients: data.clients.map(cleanCoach) } :
-    { ...data, clients: [clientProjection(data.clients.find(item => item.id === access.clientId))], agenda: [], templates: [], plans: [], rmSettings: rmSettings(data.rmSettings) };
+    { version: data.version, clients: [clientProjection(data.clients.find(item => item.id === access.clientId))],
+      agenda: [], resources: data.resources, templates: [], plans: [], rmSettings: rmSettings(data.rmSettings) };
   return { user: access, data: filtered, revision };
 }
 
@@ -80,13 +81,21 @@ export function updateWorkspace(session, incoming, adminEmail) {
     ) };
   } else {
     if (!Array.isArray(incoming.resources) || !Array.isArray(incoming.agenda)) throw Error('Formato de datos no válido.');
+    const exerciseCatalog = incoming.exerciseCatalog ?? data.exerciseCatalog;
+    if (exerciseCatalog !== undefined && (!Array.isArray(exerciseCatalog) || exerciseCatalog.length > 2000 ||
+        new Set(exerciseCatalog.map(item => item?.id)).size !== exerciseCatalog.length ||
+        exerciseCatalog.some(item => typeof item?.id !== 'string' || typeof item.name !== 'string' ||
+          !item.name.trim() || item.name.length > 100 || !muscleGroups.includes(item.group) ||
+          typeof item.coachNote !== 'string' || item.coachNote.length > 800 || typeof item.videoId !== 'string'))) {
+      throw Error('Hay un ejercicio de catálogo con datos no válidos.');
+    }
     const plans = incoming.plans ?? data.plans ?? [];
     if (!Array.isArray(plans) || plans.length > 200 ||
         new Set(plans.map(plan => plan?.id)).size !== plans.length ||
         plans.some(plan => typeof plan?.id !== 'string' || typeof plan.name !== 'string' ||
           !plan.name.trim() || plan.name.length > 100 || !Number.isSafeInteger(plan.priceCents) ||
           plan.priceCents < 0 || plan.priceCents > 99999900 || !Object.hasOwn(planPeriods, plan.period) ||
-          !Array.isArray(plan.includes) || plan.includes.length > 30 ||
+          !Array.isArray(plan.includes) ||
           plan.includes.some(item => typeof item !== 'string' || !item.trim() || item.length > 240))) {
       throw Error('Hay una tarifa con datos no válidos.');
     }
@@ -110,7 +119,7 @@ export function updateWorkspace(session, incoming, adminEmail) {
       if (requested && !subscription) throw Error('Elige un plan válido del catálogo.');
       return { ...profile, ...(subscription ? { subscription } : {}), email, accessEnabled: item.accessEnabled === true, ...(bound ? { googleSubject: bound } : {}) };
     });
-    next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []), plans, rmSettings: rmSettings(incoming.rmSettings ?? data.rmSettings) };
+    next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []), plans, rmSettings: rmSettings(incoming.rmSettings ?? data.rmSettings), ...(exerciseCatalog === undefined ? {} : { exerciseCatalog }) };
   }
   return next;
 }

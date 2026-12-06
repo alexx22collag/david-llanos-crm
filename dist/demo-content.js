@@ -1,6 +1,5 @@
 import { archiveWeek, approveWeek, createExercise, freshWeek, submitWeek } from './model.js';
 
-export const muscleGroups = ['Pecho', 'Espalda', 'Hombros', 'Brazos', 'Piernas y glúteos', 'Core', 'Movilidad'];
 const movements = [
   ['Tren inferior', ['Sentadilla con barra', 'Prensa de piernas', 'Zancada atrás', 'Extensión de rodilla', 'Elevación de gemelos', 'Plancha frontal']],
   ['Empuje', ['Press de banca', 'Press inclinado', 'Press militar', 'Elevación lateral', 'Extensión de tríceps', 'Aperturas en polea']],
@@ -13,8 +12,8 @@ const technique = [
 ];
 
 export function templatePlans(exercises) {
-  return exercises.map(({ day, name, sets, target, targetReps, restSeconds, restNote, coachNote, videoId }) => ({
-    day, name, setCount: sets.length, target, targetReps, restSeconds, restNote, coachNote, videoId
+  return exercises.map(({ day, name, sets, target, targetReps, restSeconds, restNote, coachNote, videoId, exerciseId, muscleGroup }) => ({
+    day, name, setCount: sets.length, target, targetReps, restSeconds, restNote, coachNote, videoId, ...(exerciseId ? { exerciseId, muscleGroup } : {})
   }));
 }
 

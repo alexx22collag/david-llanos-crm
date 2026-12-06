@@ -64,3 +64,17 @@ test('la tarifa asignada conserva sus condiciones y el cliente solo ve su plan',
     changes: [{ path: ['clients', 0, 'subscription', 'priceCents'], value: 1 }]
   }, coach.email));
 });
+
+test('el entrenador puede guardar un catálogo y añadir más de treinta prestaciones a una tarifa', () => {
+  const data = { version: 1, ...demoContent() };
+  const catalogEntry = { id: 'catalog-1', name: 'Remo con barra', group: 'Espalda', coachNote: 'Mantén el control.', videoId: '' };
+  const plan = { id: 'plan-many', name: 'Completo', priceCents: 5000, period: 'month',
+    includes: Array.from({ length: 35 }, (_, index) => 'Prestación ' + (index + 1)) };
+  const coach = { role: 'coach', email: 'coach@example.test' };
+  const next = { ...data, exerciseCatalog: [catalogEntry], plans: [plan] };
+  const saved = updateWorkspace({ data, access: coach }, { changes: stateChanges(data, next) }, coach.email);
+  assert.deepEqual(saved.exerciseCatalog, [catalogEntry]);
+  assert.deepEqual(saved.plans[0].includes, plan.includes);
+  const member = { role: 'client', clientId: saved.clients[0].id };
+  assert.equal(view({ data: saved, access: member }).data.exerciseCatalog, undefined);
+});
