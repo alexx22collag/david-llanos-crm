@@ -380,7 +380,8 @@ function review(c) {
     (editable ? '<form data-form="submit" class="form-grid">'+
       field('energy','Energía (1–10)','required type="number" min="1" max="10"',w.wellbeing.energy)+
       field('sleep','Horas de sueño por noche','required type="number" min="0" max="24" step="0.5"',w.wellbeing.sleep)+
-      field('adherence','Adherencia (%)','required type="number" min="0" max="100"',w.wellbeing.adherence)+
+      field('adherence','Cumplimiento de la rutina (%)','required type="number" min="0" max="100" aria-describedby="adherence-help"',w.wellbeing.adherence)+
+      '<p id="adherence-help" class="full footer-note">Estima qué parte de la rutina pautada hiciste esta semana. Si completaste 3 de 4 sesiones, por ejemplo, indica 75 %.</p>'+
       area('notes','Notas de la semana',w.wellbeing.notes,'maxlength="1500"')+
       '<div class="full"><p class="footer-note">Esto cierra la rutina y la manda a la agenda de revisión. David verá qué series quedaron sin completar.</p><button class="btn primary">Mandar a revisar</button></div></form>' :
       readReview(w) +
@@ -394,7 +395,7 @@ function readReview(w) {
   const {energy,sleep,adherence,notes} = w.wellbeing;
   const source = w.submissionMode === 'automatic' ? 'Semana enviada automáticamente al completar las series.' :
     w.submissionMode === 'coach' ? 'Semana cerrada por el entrenador con los registros disponibles.' : '';
-  return (source ? '<p class="muted">' + source + '</p>' : '<div class="metric-list"><div class="metric"><span>Energía</span><strong>'+number(energy)+'/10</strong></div><div class="metric"><span>Sueño</span><strong>'+number(sleep)+' h</strong></div><div class="metric"><span>Adherencia</span><strong>'+number(adherence)+' %</strong></div></div>'+
+  return (source ? '<p class="muted">' + source + '</p>' : '<div class="metric-list"><div class="metric"><span>Energía</span><strong>'+number(energy)+'/10</strong></div><div class="metric"><span>Sueño</span><strong>'+number(sleep)+' h</strong></div><div class="metric"><span>Cumplimiento de la rutina</span><strong>'+number(adherence)+' %</strong></div></div>'+
     '<p class="record"><strong>Notas del cliente</strong><br>'+esc(notes || 'Sin notas')+'</p>') +
     (w.status === 'approved' ? '<p class="record"><strong>Comentario del entrenador</strong><br>'+esc(w.feedback || 'Sin comentario')+'</p>' : '');
 }
@@ -426,7 +427,10 @@ function evolution(c) {
   const metric = measurementFields.find(item => item.key === metricKey) ||
     measurementFields.find(({key}) => c.measurements.some(row => hasMeasurement(row[key]))) || measurementFields[0];
   const records = measurementHistory(c.measurements, metric.key);
-  const selector = selectField('measurement-metric','Medida',measurementFields.map(item => [item.key,item.label]),metric.key);
+  const selector = '<details class="metric-picker"><summary aria-label="Medida: ' + esc(metric.label) +
+    '">' + esc(metric.label) + ' <span aria-hidden="true">⌄</span></summary><div class="metric-picker-options">' +
+    measurementFields.map(item => btn(esc(item.label),'choose-measurement-metric',item.key === metric.key ? 'selected' : '',item.key)
+      .replace('type="button"','type="button" aria-pressed="' + (item.key === metric.key) + '"')).join('') + '</div></details>';
   if (!records.length) return '<section class="card"><div class="card-head"><h2>Progreso</h2>' + selector +
     '</div>' + empty('Sin registros de ' + esc(metric.label.toLocaleLowerCase('es')) + '.') + btn('Ver mediciones','view','',3) + '</section>';
   const values = records.map(row => Number(row[metric.key]));
@@ -925,7 +929,7 @@ document.addEventListener('toggle', event => {
 }, true);
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
-  const popup = app.querySelector('.notice-menu[open], .account-menu[open]');
+  const popup = app.querySelector('.notice-menu[open], .account-menu[open], .metric-picker[open]');
   if (popup) {
     popup.open = false;
     popup.querySelector('summary').focus();
@@ -938,7 +942,7 @@ document.addEventListener('keydown', event => {
   }
 });
 document.addEventListener('click', async event => {
-  for (const popup of app.querySelectorAll('.notice-menu[open], .account-menu[open]')) {
+  for (const popup of app.querySelectorAll('.notice-menu[open], .account-menu[open], .metric-picker[open]')) {
     if (!popup.contains(event.target)) popup.open = false;
   }
   if (compactSidebar() && !event.target.closest('.nav-group')) {
@@ -1332,6 +1336,12 @@ document.addEventListener('click', async event => {
       if (role === 'client' && c.week.status === 'active' && exercise?.restSeconds) toggleRest(exercise);
       break;
     }
+    case 'choose-measurement-metric':
+      if (!measurementFields.some(item => item.key === value)) break;
+      metricKey = value;
+      render();
+      app.querySelector('.metric-picker summary')?.focus({ preventScroll: true });
+      break;
     case 'more-measurements':
       measurementLimit += 12;
       render();
@@ -1339,9 +1349,10 @@ document.addEventListener('click', async event => {
     case 'measure': {
       if (role !== 'client' || !c) break;
       const previous = c.measurements.find(item => item.date === value);
-      const today = dateKey(new Date());
+      const recordedOn = previous?.date || billingToday();
       dialog(previous ? 'Editar medición' : 'Nueva medición',
-        field('date','Fecha',previous ? 'type="date" readonly' : 'required type="date" max="' + today + '"',previous?.date || today) +
+        '<div class="full measurement-date"><span>Fecha</span><time datetime="' + esc(recordedOn) + '">' + date(recordedOn) + '</time></div>' +
+        field('date','', 'type="hidden"', recordedOn) +
         '<p class="full muted">Puedes dejar en blanco las medidas que no hayas tomado.</p>' +
         measurementFields.map(({key,label,unit,max}) =>
           field(key,label + ' (' + unit + ')','type="number" min="0.1" max="' + max + '" step="any" inputmode="decimal"',previous?.[key])).join(''),
@@ -1434,11 +1445,6 @@ document.addEventListener('input', async event => {
 document.addEventListener('change', event => {
   const field = event.target;
   if (field.form?.dataset.form) dirtyForms.add(field.form);
-  if (field.name === 'measurement-metric') {
-    metricKey = field.value;
-    render();
-    document.querySelector('[name="measurement-metric"]')?.focus({ preventScroll: true });
-  }
   if (field.name === 'catalog-group') {
     catalogGroup = field.value;
     render();
@@ -1702,7 +1708,8 @@ document.addEventListener('submit', async event => {
       }
       case 'measure': {
         if (role !== 'client' || !c) throw Error('Solo el cliente puede registrar sus medidas.');
-        const when = form.dataset.id || values.date;
+        const when = form.dataset.id || billingToday();
+        if (!form.dataset.id && values.date !== when) throw Error('Ha cambiado el día. Abre otra vez el formulario de mediciones.');
         const recorded = Object.fromEntries(measurementFields.filter(({key}) => values[key] !== '')
           .map(({key}) => [key,Number(values[key])]));
         if (!Object.keys(recorded).length) throw Error('Introduce al menos una medida.');

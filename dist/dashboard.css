@@ -764,3 +764,45 @@
   .measurement-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .measurement-item { padding: 10px; overflow-wrap: anywhere; }
 }
+
+.measurement-date { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: .85rem; }
+.measurement-date time { color: var(--ink); background: #f3f4f6; border-radius: 6px; padding: 5px 9px; }
+.metric-picker { position: relative; }
+.metric-picker summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid #d9dde2;
+  border-radius: 9px;
+  background: #fff;
+  cursor: pointer;
+  list-style: none;
+}
+.metric-picker summary::-webkit-details-marker { display: none; }
+.metric-picker summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.metric-picker-options {
+  position: absolute;
+  z-index: 3;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  width: max-content;
+  max-width: calc(100vw - 72px);
+  max-height: 48dvh;
+  overflow-y: auto;
+  border: 1px solid #e1e4e8;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px #151c2929;
+}
+.metric-picker-options .btn { justify-content: flex-start; text-align: left; }
+.metric-picker-options .selected { background: #f1e9d8; border-color: #b89b65; }
+@media (max-width: 700px) {
+  .metric-picker { width: 100%; }
+  .metric-picker-options { position: static; width: 100%; max-width: 100%; margin-top: 6px; }
+}

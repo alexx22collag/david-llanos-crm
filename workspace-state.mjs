@@ -34,10 +34,12 @@ export function clientChange(current, incoming, now = new Date()) {
   if (!isDeepStrictEqual(profile, nextProfile) || !Array.isArray(measurements) ||
       measurements.length > 4_000 || new Set(measurements.map(item => item?.date)).size !== measurements.length) invalid();
   const known = new Set(['date', ...measurementFields.map(field => field.key)]);
+  const previousDates = new Set(previousMeasurements.map(item => item.date));
   for (const item of measurements) {
     if (!item || Object.keys(item).some(key => !known.has(key)) ||
         typeof item.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(item.date) ||
         !Number.isFinite(Date.parse(item.date)) || new Date(item.date).toISOString().slice(0, 10) !== item.date ||
+        (!previousDates.has(item.date) && item.date !== billingToday(now)) ||
         !measurementFields.some(field => hasMeasurement(item[field.key])) ||
         measurementFields.some(({ key, max }) => Object.hasOwn(item, key) && !validNumber(item[key], [0.1, max, 0], true))) invalid();
   }
@@ -105,7 +107,7 @@ export function view(session) {
   return { user: access, data: filtered, revision };
 }
 
-export function updateWorkspace(session, incoming, adminEmail) {
+export function updateWorkspace(session, incoming, adminEmail, now = new Date()) {
   const { data, access } = session;
   if (incoming && Object.hasOwn(incoming, 'changes')) incoming = applyStateChanges(view(session).data, incoming.changes);
   let next;
@@ -114,7 +116,7 @@ export function updateWorkspace(session, incoming, adminEmail) {
     const client = data.clients.find(item => item.id === access.clientId);
     if (Object.hasOwn(incoming, 'adminProfile') || incoming.clients.length !== 1 || !isDeepStrictEqual(incoming.resources, assignedResources(data, client)) ||
         (!isDeepStrictEqual(incoming.agenda, visibleAgenda(data, client)) || (incoming.templates && !isDeepStrictEqual(incoming.templates, [])))) throw Error('Solo puedes editar tu ficha.');
-    const updated = clientChange(client, incoming.clients[0]);
+    const updated = clientChange(client, incoming.clients[0], now);
     if (Object.hasOwn(incoming, 'planChangeRequest')) {
       const today = billingToday();
       const plan = data.plans?.find(item => item.id === incoming.planChangeRequest);
