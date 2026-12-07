@@ -1,3 +1,4 @@
+import { postponeReview, reviewAgenda, weeklyReview } from '../dist/agenda.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { demoContent } from '../dist/demo-content.js';
@@ -99,13 +100,40 @@ test('el cliente recibe solo los vídeos de su rutina actual', () => {
     .clients[2].week.exercises[0].sets[0].reps, '10');
 });
 
-test('el entrenador puede ajustar la pauta pero no renombrar un ejercicio asignado', () => {
+test('el entrenador puede elegir otro ejercicio del catálogo mientras la serie no tenga registros', () => {
   const data = { version: 1, ...demoContent() };
   const coach = { role: 'coach', email: 'coach@example.test' };
   const session = { data, access: coach };
+  data.clients[0].week.status = 'active';
+  const exercise = data.clients[0].week.exercises[0];
+  exercise.comment = '';
+  for (const set of exercise.sets) Object.assign(set, { weight: '', reps: '', rir: '', rpe: '', done: false });
   const path = ['clients', 0, 'week', 'exercises', 0];
   const changed = updateWorkspace(session, { changes: [{ path: [...path, 'target'], value: '75' }] }, coach.email);
   assert.equal(changed.clients[0].week.exercises[0].target, '75');
   assert.throws(() => updateWorkspace(session, { changes: [{ path: [...path, 'name'], value: 'Otro' }] },
-    coach.email), /solo lectura/);
+    coach.email), /catálogo/);
+  const changes = [
+    { path: [...path, 'name'], value: 'Plancha frontal' },
+    { path: [...path, 'exerciseId'], value: 'starter-exercise-5-0' }
+  ];
+  assert.equal(updateWorkspace(session, { changes }, coach.email).clients[0].week.exercises[0].name, 'Plancha frontal');
+  exercise.sets[0].reps = '8';
+  assert.throws(() => updateWorkspace(session, { changes }, coach.email), /ya tiene registros/);
+});
+
+test('la revisión semanal sigue el día configurado y admite una excepción individual', () => {
+  const data = { version: 1, ...demoContent() };
+  const clients = data.clients.slice(0, 2).map(item => ({ ...item, history: [], week: { ...item.week, number: 1 } }));
+  const schedule = { ...data, clients, agenda: [], weeklyReview: { weekday: 0, time: '19:00', anchorDate: '2026-12-07' } };
+  const first = reviewAgenda(schedule);
+  assert.deepEqual(first.map(item => [item.date, item.time]), [['2026-12-13', '19:00'], ['2026-12-13', '19:00']]);
+  const tomorrow = { ...first[0], date: postponeReview('2026-12-07', 1, '2026-12-07') };
+  schedule.agenda.push(tomorrow);
+  assert.deepEqual(reviewAgenda(schedule).map(item => item.date), ['2026-12-08','2026-12-13']);
+  const access = { role: 'client', clientId: clients[0].id };
+  assert.deepEqual(view({ data: schedule, access }).data.agenda.map(item => item.date), ['2026-12-08']);
+  clients[0].history.push({ archivedAt: '2026-12-13T21:00:00Z' });
+  clients[0].week.number++;
+  assert.equal(weeklyReview(schedule, clients[0]).date, '2026-12-20');
 });

@@ -174,7 +174,8 @@ export function clientProfile({ client, data, ui, signedIn, googleLoginEnabled }
     activity.text + '</span></div><span class="client-meter"><i style="width:' + activity.percent + '%"></i></span><div class="actions profile-actions">' +
     btn('Ver rutina', 'view', '', '0') +
     (canAssignTemplate(client) ? btn('Asignar plantilla', 'assign-client-template', client.week.exercises.length ? '' : 'primary') : '') +
-    btn('Revisión semanal', 'view', '', '4') + '</div></section>' +
+    btn('Revisión semanal', 'view', '', '4') +
+    btn('Revisar mañana','review-tomorrow','',client.id) + '</div></section>' +
     '<section class="card glass-panel"><h2>Próxima cita</h2>' +
     (next ? eventItem(next, true) : '<p class="muted">Aún no hay citas programadas.</p>') + '</section></div>' +
     '<div class="workspace-grid"><section class="card glass-panel"><h2>Objetivo</h2><p class="record">' +

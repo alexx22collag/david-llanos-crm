@@ -1,4 +1,5 @@
-import { muscleGroups, planPeriods, rmSettings } from './dist/model.js';
+import { weeklyReview } from './dist/agenda.js';
+import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises } from './dist/model.js';
 import { applyStateChanges } from './dist/state-changes.js';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeEmail } from './auth.mjs';
@@ -65,7 +66,9 @@ function assignedResources(data, client) {
 }
 
 function visibleAgenda(data, client) {
-  return data.agenda.filter(item => item.clientId === client.id && !item.cancelled && !item.completed)
+  const recurring = weeklyReview(data, client);
+  const agenda = recurring ? [...data.agenda, recurring] : data.agenda;
+  return agenda.filter(item => item.clientId === client.id && !item.cancelled && !item.completed)
     .map(({ id, type, clientId, date, time, duration = 30, link = '', reviewWeek, updatedAt }) =>
       ({ id, type, clientId, date, time, duration, link, ...(reviewWeek == null ? {} : { reviewWeek }),
         ...(updatedAt ? { updatedAt } : {}) }));
@@ -95,6 +98,12 @@ export function updateWorkspace(session, incoming, adminEmail) {
     ) };
   } else {
     if (!Array.isArray(incoming.resources) || !Array.isArray(incoming.agenda)) throw Error('Formato de datos no válido.');
+    const weeklyReview = Object.hasOwn(incoming, 'weeklyReview') ? incoming.weeklyReview : data.weeklyReview;
+    if (weeklyReview != null && (!Number.isInteger(weeklyReview.weekday) || weeklyReview.weekday < 0 ||
+        weeklyReview.weekday > 6 || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(weeklyReview.time) ||
+        typeof weeklyReview.anchorDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(weeklyReview.anchorDate) ||
+        !Number.isFinite(Date.parse(weeklyReview.anchorDate)) ||
+        new Date(weeklyReview.anchorDate).toISOString().slice(0,10) !== weeklyReview.anchorDate)) throw Error('Horario semanal no válido.');
     const exerciseCatalog = incoming.exerciseCatalog ?? data.exerciseCatalog;
     if (exerciseCatalog !== undefined && (!Array.isArray(exerciseCatalog) || exerciseCatalog.length > 2000 ||
         new Set(exerciseCatalog.map(item => item?.id)).size !== exerciseCatalog.length ||
@@ -114,6 +123,7 @@ export function updateWorkspace(session, incoming, adminEmail) {
       throw Error('Hay una tarifa con datos no válidos.');
     }
     const catalog = new Map(plans.map(plan => [plan.id, plan]));
+    const exercisesById = new Map((exerciseCatalog ?? starterExercises).map(exercise => [exercise.id, exercise]));
     const previous = new Map(data.clients.map(item => [item.id, item]));
     const emails = new Set();
     const ids = new Set();
@@ -126,9 +136,15 @@ export function updateWorkspace(session, incoming, adminEmail) {
       emails.add(email);
       ids.add(item.id);
       const prior = previous.get(item.id);
-      const priorNames = new Map(prior?.week.exercises.map(exercise => [exercise.id, exercise.name]));
-      if (item.week.exercises.some(exercise => priorNames.has(exercise.id) && priorNames.get(exercise.id) !== exercise.name)) {
-        throw Error('El nombre del ejercicio asignado es de solo lectura.');
+      const priorExercises = new Map(prior?.week.exercises.map(exercise => [exercise.id, exercise]));
+      for (const exercise of item.week.exercises) {
+        const previous = priorExercises.get(exercise.id);
+        if (!previous || previous.name === exercise.name) continue;
+        const selected = exercisesById.get(exercise.exerciseId);
+        if (selected?.name !== exercise.name) throw Error('Selecciona el ejercicio nuevo en el catálogo.');
+        if (prior.week.status !== 'active' || previous.legacy || previous.comment || previous.sets.some(hasSetLog)) {
+          throw Error('El ejercicio ya tiene registros o la semana está cerrada.');
+        }
       }
       const bound = normalizeEmail(prior?.email) === email ? prior.googleSubject : undefined;
       const { subscription: requested, ...profile } = item;
@@ -137,7 +153,7 @@ export function updateWorkspace(session, incoming, adminEmail) {
       if (requested && !subscription) throw Error('Elige un plan válido del catálogo.');
       return { ...profile, ...(subscription ? { subscription } : {}), email, accessEnabled: item.accessEnabled === true, ...(bound ? { googleSubject: bound } : {}) };
     });
-    next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []), plans, rmSettings: rmSettings(incoming.rmSettings ?? data.rmSettings), ...(exerciseCatalog === undefined ? {} : { exerciseCatalog }) };
+    next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []), plans, rmSettings: rmSettings(incoming.rmSettings ?? data.rmSettings), ...(exerciseCatalog === undefined ? {} : { exerciseCatalog }), ...(weeklyReview === undefined ? {} : { weeklyReview }) };
   }
   return next;
 }

@@ -23,6 +23,26 @@ export function reviewForClient(agenda, client) {
     (item.reviewWeek == null || item.reviewWeek === client.week.number) && !item.cancelled && !item.completed);
 }
 
+export function weeklyReview(data, client) {
+  const rule = data.weeklyReview;
+  if (!rule || !client) return null;
+  if (data.agenda.some(item => item.type === 'review' && item.clientId === client.id &&
+      (item.reviewWeek === client.week.number || (item.reviewWeek == null && !item.completed && !item.cancelled)))) return null;
+  const archived = client.history?.[0]?.archivedAt?.slice(0, 10);
+  const nextAfterArchive = archived ? postponeReview(archived, 1, archived) : rule.anchorDate;
+  const start = localDate([nextAfterArchive, rule.anchorDate, client.createdOn].filter(Boolean).sort().at(-1));
+  start.setDate(start.getDate() + (rule.weekday - start.getDay() + 7) % 7);
+  return {
+    id: 'weekly-' + client.id + '-' + client.week.number, clientId: client.id,
+    type: 'review', reviewWeek: client.week.number, date: dateKey(start), time: rule.time,
+    duration: 30, reminder: 15, link: '', notes: ''
+  };
+}
+
+export function reviewAgenda(data) {
+  return [...data.agenda, ...data.clients.map(client => weeklyReview(data, client)).filter(Boolean)];
+}
+
 export function shiftMonth(month, offset) {
   const first = localDate(month + '-01');
   first.setMonth(first.getMonth() + offset);
