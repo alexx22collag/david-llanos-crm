@@ -231,3 +231,17 @@ test('mandar una semana parcial materializa la cita y distingue las series que q
   assert.equal(sent.history[0].status,'approved');
   assert.equal(sent.week.number,5);
 });
+
+test('el entrenador puede guardar su nombre y apellidos sin exponerlos en la sesión del cliente', () => {
+  const data = { version: 1, ...demoContent() };
+  const coach = { role:'coach', email:'coach@example.test' };
+  const next = updateWorkspace({ data, access:coach }, { changes:[
+    { path:['adminProfile'], value:{ firstName:' David ', lastName:' Llanos ' } }
+  ] }, coach.email);
+  assert.deepEqual(view({ data:next, access:coach }).data.adminProfile, { firstName:'David', lastName:'Llanos' });
+  const access = { role:'client', clientId:next.clients[0].id };
+  assert.equal(view({ data:next, access }).data.adminProfile, undefined);
+  assert.throws(() => updateWorkspace({ data:next, access }, {
+    changes:[{ path:['adminProfile'], value:{ firstName:'Otro', lastName:'Nombre' } }]
+  }, coach.email), /Solo puedes editar/);
+});

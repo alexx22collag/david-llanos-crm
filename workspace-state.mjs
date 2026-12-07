@@ -97,7 +97,7 @@ export function updateWorkspace(session, incoming, adminEmail) {
   if (!incoming || incoming.version !== 1 || !Array.isArray(incoming.clients)) throw Error('Formato de datos no válido.');
   if (access.role === 'client') {
     const client = data.clients.find(item => item.id === access.clientId);
-    if (incoming.clients.length !== 1 || !isDeepStrictEqual(incoming.resources, assignedResources(data, client)) ||
+    if (Object.hasOwn(incoming, 'adminProfile') || incoming.clients.length !== 1 || !isDeepStrictEqual(incoming.resources, assignedResources(data, client)) ||
         (!isDeepStrictEqual(incoming.agenda, visibleAgenda(data, client)) || (incoming.templates && !isDeepStrictEqual(incoming.templates, [])))) throw Error('Solo puedes editar tu ficha.');
     const updated = clientChange(client, incoming.clients[0]);
     next = { ...data, clients: data.clients.map(item => item.id === access.clientId ? updated : item) };
@@ -109,6 +109,15 @@ export function updateWorkspace(session, incoming, adminEmail) {
     }
   } else {
     if (!Array.isArray(incoming.resources) || !Array.isArray(incoming.agenda)) throw Error('Formato de datos no válido.');
+    const profile = incoming.adminProfile ?? data.adminProfile;
+    let adminProfile;
+    if (profile !== undefined) {
+      if (typeof profile?.firstName !== 'string' || typeof profile.lastName !== 'string' ||
+          !profile.firstName.trim() || !profile.lastName.trim() || profile.firstName.length > 80 || profile.lastName.length > 120) {
+        throw Error('Indica un nombre y unos apellidos válidos.');
+      }
+      adminProfile = { firstName: profile.firstName.trim(), lastName: profile.lastName.trim() };
+    }
     const weeklyReview = Object.hasOwn(incoming, 'weeklyReview') ? incoming.weeklyReview : data.weeklyReview;
     if (weeklyReview != null && (!Number.isInteger(weeklyReview.weekday) || weeklyReview.weekday < 0 ||
         weeklyReview.weekday > 6 || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(weeklyReview.time) ||
@@ -174,7 +183,7 @@ export function updateWorkspace(session, incoming, adminEmail) {
       }
       return { ...profile, ...(subscription ? { subscription } : {}), email, accessEnabled: item.accessEnabled === true, ...(bound ? { googleSubject: bound } : {}) };
     });
-    next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []), plans, rmSettings: rmSettings(incoming.rmSettings ?? data.rmSettings), ...(exerciseCatalog === undefined ? {} : { exerciseCatalog }), ...(weeklyReview === undefined ? {} : { weeklyReview }) };
+    next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []), plans, rmSettings: rmSettings(incoming.rmSettings ?? data.rmSettings), ...(exerciseCatalog === undefined ? {} : { exerciseCatalog }), ...(weeklyReview === undefined ? {} : { weeklyReview }), ...(adminProfile === undefined ? {} : { adminProfile }) };
   }
   return next;
 }

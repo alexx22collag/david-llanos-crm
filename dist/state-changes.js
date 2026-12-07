@@ -25,7 +25,7 @@ export function applyStateChanges(before, changes) {
   for (const change of changes) {
     const { path } = change ?? {};
     if (!Array.isArray(path) || path.length < 1 || path.length > 12 ||
-        !['clients', 'agenda', 'resources', 'templates', 'plans', 'rmSettings', 'exerciseCatalog', 'weeklyReview'].includes(path[0])) throw Error('Ruta de cambio no válida.');
+        !['clients', 'agenda', 'resources', 'templates', 'plans', 'rmSettings', 'exerciseCatalog', 'weeklyReview', 'adminProfile'].includes(path[0])) throw Error('Ruta de cambio no válida.');
     let node = result;
     for (const [index, key] of path.entries()) {
       if (!node || typeof node !== 'object' ||

@@ -538,6 +538,12 @@ function managementNav() {
     managementPages.map(value => navButton(coachPages[value], value, view === value)).join('') + '</div></details>';
 }
 
+function adminProfile() {
+  if (data.adminProfile) return data.adminProfile;
+  const [firstName, ...lastName] = (session?.name || 'David').split(/\s+/);
+  return { firstName, lastName: lastName.join(' ') };
+}
+
 function render() {
   const c = client();
   const isHome = view === 'home' && role === 'coach';
@@ -553,7 +559,7 @@ function render() {
     3: role === 'client' ? btn('+ Nueva medición','measure','primary') : '',
   }[index] || '';
   const coachView = {
-    home: () => dashboard({ data: { ...data, agenda: coachAgenda(data) }, ui: coachUi, today: dateKey(new Date()), name: session?.name || 'David' }),
+    home: () => dashboard({ data: { ...data, agenda: coachAgenda(data) }, ui: coachUi, today: dateKey(new Date()), name: adminProfile().firstName }),
     agenda: agendaPage,
     templates: templatesPage,
     plans: plansPage,
@@ -580,6 +586,7 @@ function render() {
     '<details class="account-menu"><summary title="Mi cuenta" aria-label="Mi cuenta">' +
     '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.25"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg>' +
     '</summary><div class="account-menu-items">' +
+    (role === 'coach' ? btn('Editar perfil','edit-admin-profile') : '') +
     (authMode === 'cloudflare' || role === 'client' ? btn('Cambiar contraseña','change-password') : '') +
     btn('Salir', 'sign-out') + '</div></details>' : '<select aria-label="Vista de demostración" id="role"><option value="coach" '+(role==='coach'?'selected':'')+'>Vista entrenador</option><option value="client" '+(role==='client'?'selected':'')+'>Vista cliente</option></select>';
   app.innerHTML = '<div class="shell' + (role === 'coach' ? ' dashboard-shell' : '') + '"><aside class="sidebar"><div class="brand">' + brandLockup + '</div><div class="mobile-brand">' + brandLockup + '</div>'+
@@ -869,6 +876,15 @@ document.addEventListener('click', async event => {
       emailLoginToken = '';
       showLogin();
       break;
+    case 'edit-admin-profile': {
+      if (role !== 'coach' || !session) break;
+      const profile = adminProfile();
+      dialog('Editar perfil',
+        field('firstName','Nombre','required maxlength="80" autocomplete="given-name"',profile.firstName) +
+        field('lastName','Apellidos','required maxlength="120" autocomplete="family-name"',profile.lastName),
+        'admin-profile','Guardar perfil');
+      break;
+    }
     case 'change-password':
       if (session) dialog('Cambiar contraseña',
         '<div class="full"><label>Contraseña actual<input name="current" type="password" required maxlength="128" autocomplete="current-password"></label></div>' +
@@ -1453,6 +1469,10 @@ document.addEventListener('submit', async event => {
         else c.week.exercises.push(createExercise(plan));
         break;
       }
+      case 'admin-profile':
+        if (role !== 'coach' || !session || !values.firstName || !values.lastName) throw Error('Indica tu nombre y apellidos.');
+        next.adminProfile = { firstName: values.firstName, lastName: values.lastName };
+        break;
       case 'demo-memberships': {
         if (role !== 'coach') throw Error('Solo el entrenador puede cargar tarifas.');
         const sample = demoMemberships();
@@ -1570,7 +1590,7 @@ document.addEventListener('submit', async event => {
     if (kind === 'event' || kind === 'schedule-reviews') agendaDate = values.date;
     render();
   }
-  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'demo-memberships':'Tarifas de ejemplo cargadas', 'membership-action':'Suscripción actualizada', 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión archivada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
+  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'admin-profile':'Perfil actualizado', 'demo-memberships':'Tarifas de ejemplo cargadas', 'membership-action':'Suscripción actualizada', 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión archivada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
   if (kind === 'client' && inviting) await showInvitation(client());
 });
 
