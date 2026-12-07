@@ -1,6 +1,6 @@
 import { billingToday, validBillingDate } from './dist/membership.js';
 import { reviewForClient, weeklyReview } from './dist/agenda.js';
-import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises, weekComplete, sealManualWeek } from './dist/model.js';
+import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises, weekComplete, sealManualWeek, completedDays } from './dist/model.js';
 import { applyStateChanges } from './dist/state-changes.js';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeEmail } from './auth.mjs';
@@ -21,9 +21,16 @@ function validNumber(value, [min, max, step], optional = false) {
 }
 
 export function clientChange(current, incoming, now = new Date()) {
-  const { week: nextWeek, measurements, ...nextProfile } = incoming || {};
-  const { week: priorWeek, measurements: previousMeasurements, ...profile } = clientProjection(current);
-  const invalid = () => { throw Error('Solo puedes editar tus registros y mediciones.'); };
+  const { week: nextWeek, measurements, name, firstName, lastName, ...nextProfile } = incoming || {};
+  const { week: priorWeek, measurements: previousMeasurements, name: currentName,
+    firstName: currentFirst, lastName: currentLast, ...profile } = clientProjection(current);
+  const invalid = () => { throw Error('Solo puedes editar tu nombre, apellidos, registros y mediciones.'); };
+  let identity = {};
+  if (name !== currentName || firstName !== currentFirst || lastName !== currentLast) {
+    if (typeof firstName !== 'string' || typeof lastName !== 'string' || !firstName.trim() || !lastName.trim() ||
+        firstName.length > 80 || lastName.length > 120 || name !== firstName.trim() + ' ' + lastName.trim()) invalid();
+    identity = { name, firstName: firstName.trim(), lastName: lastName.trim() };
+  }
   if (!isDeepStrictEqual(profile, nextProfile) || !Array.isArray(measurements) ||
       measurements.length > 4_000 || new Set(measurements.map(item => item?.date)).size !== measurements.length) invalid();
   for (const item of measurements) {
@@ -35,7 +42,7 @@ export function clientChange(current, incoming, now = new Date()) {
   if (!nextWeek || typeof nextWeek !== 'object') invalid();
   if (priorWeek.status !== 'active') {
     if (!isDeepStrictEqual(nextWeek, priorWeek)) invalid();
-    return { ...current, measurements };
+    return { ...current, ...identity, measurements };
   }
   const { status, exercises, wellbeing, submittedAt, submissionMode, ...weekMetadata } = nextWeek;
   const { status: priorStatus, exercises: priorExercises, wellbeing: priorWellbeing, submittedAt: priorSubmittedAt, submissionMode: priorMode, ...priorMetadata } = priorWeek;
@@ -45,8 +52,12 @@ export function clientChange(current, incoming, now = new Date()) {
   if (status === 'submitted' && (!wellbeing || Object.keys(wellbeing).sort().join(',') !== 'adherence,energy,notes,sleep' ||
       !validNumber(wellbeing.energy, [1, 10, 1]) || !validNumber(wellbeing.sleep, [0, 24, 0.5]) ||
       !validNumber(wellbeing.adherence, [0, 100, 1]) || typeof wellbeing.notes !== 'string' || wellbeing.notes.length > 1500)) invalid();
+  const lockedDays = completedDays(priorWeek);
   exercises.forEach((exercise, index) => {
     if (!exercise) invalid();
+    if (lockedDays.has(priorExercises[index].day) && !isDeepStrictEqual(priorExercises[index], exercise)) {
+      throw Error('Este día ya está completado y sus registros son de solo lectura.');
+    }
     const { comment, sets, ...details } = exercise;
     const { comment: previousComment, sets: previousSets, ...previousDetails } = priorExercises[index];
     if (!isDeepStrictEqual(details, previousDetails) || typeof comment !== 'string' || comment.length > 600 ||
@@ -63,7 +74,7 @@ export function clientChange(current, incoming, now = new Date()) {
     week.submittedAt = now.toISOString();
     if (submissionMode) week.submissionMode = submissionMode;
   }
-  return { ...current, week: status === 'submitted' && submissionMode !== 'automatic' ? sealManualWeek(week) : week, measurements };
+  return { ...current, ...identity, week: status === 'submitted' && submissionMode !== 'automatic' ? sealManualWeek(week) : week, measurements };
 }
 
 function assignedResources(data, client) {

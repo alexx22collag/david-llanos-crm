@@ -245,3 +245,32 @@ test('el entrenador puede guardar su nombre y apellidos sin exponerlos en la ses
     changes:[{ path:['adminProfile'], value:{ firstName:'Otro', lastName:'Nombre' } }]
   }, coach.email), /Solo puedes editar/);
 });
+
+test('un cliente cambia su nombre y apellidos pero no su correo ni sus permisos', () => {
+  const data = { version: 1, ...demoContent() };
+  const client = data.clients[2];
+  const session = { data, access:{ role:'client', clientId:client.id } };
+  const changes = ['firstName','lastName','name'].map((key,index) => ({
+    path:['clients',0,key], value:['María','Pérez López','María Pérez López'][index]
+  }));
+  const changed = updateWorkspace(session,{changes},'coach@example.test').clients[2];
+  assert.equal(changed.name,'María Pérez López');
+  assert.equal(changed.email,client.email);
+  assert.throws(() => updateWorkspace(session,{changes:[...changes,{path:['clients',0,'email'],value:'otro@example.test'}]},
+    'coach@example.test'), /Solo puedes editar/);
+});
+
+test('completar un día bloquea sus registros sin bloquear los siguientes', () => {
+  const data = { version: 1, ...demoContent() };
+  const client = data.clients[2];
+  const day = client.week.exercises[0].day;
+  for (const exercise of client.week.exercises.filter(item => item.day === day)) {
+    for (const set of exercise.sets) set.done = true;
+  }
+  const session = { data, access:{ role:'client', clientId:client.id } };
+  const path = index => ['clients',0,'week','exercises',index,'sets',0,'reps'];
+  assert.throws(() => updateWorkspace(session,{changes:[{path:path(0),value:'10'}]},'coach@example.test'), /solo lectura/);
+  const index = client.week.exercises.findIndex(item => item.day !== day);
+  assert.equal(updateWorkspace(session,{changes:[{path:path(index),value:'10'}]},'coach@example.test')
+    .clients[2].week.exercises[index].sets[0].reps,'10');
+});

@@ -3,7 +3,7 @@ import { stateChanges } from './state-changes.js';
 import { demoContent, demoMemberships, templatePlans } from './demo-content.js';
 import {
   sections, uid, freshWeek, seed, submitWeek, returnWeek, archiveWeek,
-  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate, weekComplete, sealManualWeek
+  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate, weekComplete, sealManualWeek, completedDays
 } from './model.js';
 import { dateKey, localDate, monthDays, shiftMonth, eventTypes, webLink, eventCalendar, eventMessage, postponeReview, reviewForClient, reviewAgenda, weeklyReview } from './agenda.js';
 import { dashboard, clientDirectory, directoryRows, reviewInbox, clientProfile, appointmentStatus } from './coach.js';
@@ -315,11 +315,15 @@ function training(c) {
   const selected = days.includes(day) ? day : days[0];
   const editable = role === 'client' && w.status === 'active';
   const coachEdit = role === 'coach' && w.status === 'active';
+  const completed = role === 'client' ? completedDays(w) : new Set();
+  const dayEditable = editable && !completed.has(selected);
   const { text, percent } = weeklyProgress(w);
   return '<div class="grid"><div><section class="card"><div class="card-head"><h2>Rutina asignada</h2>'+badge(w)+'</div>'+
     (editable && days.length ? '<p data-save-status role="status" class="footer-note">' + (unsavedSeries.size ? 'Registros pendientes.' : '') + '</p>' + '<div data-retry-series ' + (unsavedSeries.size ? '' : 'hidden') + '>' + btn('Reintentar registros pendientes','retry-series') + '</div>' + '<p class="footer-note">RPE: esfuerzo percibido de 1 a 10. RIR: repeticiones que te quedaban. El 1RM se estima con ' + rmFormulas[rmSettings(data.rmSettings).formula] + (rmSettings(data.rmSettings).includeRir ? ' y el RIR registrado.' : ' y las repeticiones realizadas.') + '</p>' : '')+
-    (days.length ? '<div class="day-tabs" aria-label="Días de entrenamiento">'+days.map(d => '<button data-action="day" data-value="'+esc(d)+'" aria-pressed="'+(d===selected)+'" class="'+(d===selected?'active':'')+'">'+esc(d)+'</button>').join('')+'</div><div>'+
-      w.exercises.filter(e => e.day === selected).map(e => exercise({ ...e, skippedAtClose: w.skippedAtClose?.[e.id] }, editable, coachEdit, editable ? previousExercise(c.history, e) : undefined, true)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
+    (days.length ? '<div class="day-tabs" aria-label="Días de entrenamiento">'+days.map(d => '<button data-action="day" data-value="'+esc(d)+'" aria-pressed="'+(d===selected)+'" class="'+
+      [d === selected ? 'active' : '', completed.has(d) ? 'day-completed' : ''].filter(Boolean).join(' ')+'">'+esc(d)+
+      (completed.has(d) ? ' <span aria-label="completado">✓</span>' : '')+'</button>').join('')+'</div><div>'+
+      w.exercises.filter(e => e.day === selected).map(e => exercise({ ...e, skippedAtClose: w.skippedAtClose?.[e.id] }, dayEditable, coachEdit, dayEditable ? previousExercise(c.history, e) : undefined, true)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
     '<aside><div class="week-banner"><h2>Semana '+w.number+'</h2><p data-series-progress>'+text+'</p><div class="progress" role="progressbar" aria-label="Series completadas" aria-valuenow="'+percent+'"><span style="width:'+percent+'%"></span></div></div>'+
     '<section class="card"><h2>Objetivo</h2><p class="muted">'+esc(c.goal || 'Pendiente de definir')+'</p>'+btn(editable ? 'Mandar a revisar' : 'Ver revisión','view','',4)+'</section></aside></div>';
 }
@@ -544,6 +548,33 @@ function adminProfile() {
   return { firstName, lastName: lastName.join(' ') };
 }
 
+const clientSections = [
+  ['0', 'Entreno', 'Entrenamiento', '<path d="M7 12h10M4 9h3v6H4zM17 9h3v6h-3zM2 10v4m20-4v4"/>'],
+  ['1', 'Comida', 'Alimentación', '<path d="M12 8c-5-4-10-.4-8 6 1.1 3.6 3.3 6.5 5.3 6.5 1.1 0 1.7-.7 2.7-.7s1.6.7 2.7.7c2 0 4.2-2.9 5.3-6.5 2-6.4-3-10-8-6Zm0 0c0-2 1.2-4 4-5"/>'],
+  ['4', 'Revisión', 'Revisión semanal', '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M7.5 3.5v3m9-3v3m-13 3h17m-12 5 2 2 4.5-4.5"/>'],
+  ['3', 'Medidas', 'Mediciones', '<path d="M3 9a4 4 0 0 1 4-4h5a4 4 0 0 1 4 4v3h4a1 1 0 0 1 1 1v3H7a4 4 0 0 1-4-4V9Z"/><circle cx="8" cy="10" r="1.5"/><path d="M12 13v3m4-3v3"/>'],
+  ['6', 'Mi plan', 'Mi plan', '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3 10h18m-14 4h3m5 .5 1 1 2-2"/>'],
+  ['2', 'Evolución', 'Mi evolución', '<path d="M4 4v16h16M7 15l4-4 3 2 5-6m-4 0h4v4"/>']
+];
+
+function clientNavigation() {
+  return clientSections.map(([value, shortLabel, label, icon]) => {
+    const active = view === value;
+    return '<button type="button" class="client-nav-item' + (active ? ' active' : '') + '"' +
+      (active ? ' aria-current="page"' : '') + ' aria-label="' + esc(label) + '" data-action="view" data-value="' + value + '">' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      icon + '</svg><span class="client-nav-short" aria-hidden="true">' + esc(shortLabel) +
+      '</span><span class="client-nav-full" aria-hidden="true">' + esc(label) + '</span></button>';
+  }).join('');
+}
+function clientProfileName(member) {
+  if (member.firstName && member.lastName && member.name === member.firstName + ' ' + member.lastName) {
+    return { firstName: member.firstName, lastName: member.lastName };
+  }
+  const [firstName, ...lastName] = member.name.trim().split(/\s+/);
+  return { firstName, lastName: lastName.join(' ') };
+}
+
 function render() {
   const c = client();
   const isHome = view === 'home' && role === 'coach';
@@ -579,17 +610,17 @@ function render() {
     ? Object.entries(coachPages).filter(([value]) => !managementPages.includes(value))
       .map(([value, label]) => navButton(label, value, view === value || (value === 'clients' && inClient), value)).join('') +
       managementNav()
-    : sections.map(navButton).join('') + navButton('Mi plan', '6', view === '6');
+    : clientNavigation();
   const breadcrumb = isManagement ? coachPages[view] : isProfile ? esc(c.name) :
     (inClient ? esc(c.name) + ' / ' : '') + (sections[index] || 'Mi plan');
   const account = session ? '<div class="notice-center" data-notice-center>' + noticeCenter() + '</div>' +
     '<details class="account-menu"><summary title="Mi cuenta" aria-label="Mi cuenta">' +
     '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.25"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg>' +
     '</summary><div class="account-menu-items">' +
-    (role === 'coach' ? btn('Editar perfil','edit-admin-profile') : '') +
+    btn('Editar perfil',role === 'coach' ? 'edit-admin-profile' : 'edit-client-profile') +
     (authMode === 'cloudflare' || role === 'client' ? btn('Cambiar contraseña','change-password') : '') +
     btn('Salir', 'sign-out') + '</div></details>' : '<select aria-label="Vista de demostración" id="role"><option value="coach" '+(role==='coach'?'selected':'')+'>Vista entrenador</option><option value="client" '+(role==='client'?'selected':'')+'>Vista cliente</option></select>';
-  app.innerHTML = '<div class="shell' + (role === 'coach' ? ' dashboard-shell' : '') + '"><aside class="sidebar"><div class="brand">' + brandLockup + '</div><div class="mobile-brand">' + brandLockup + '</div>'+
+  app.innerHTML = '<div class="shell' + (role === 'coach' ? ' dashboard-shell' : ' client-shell') + '"><aside class="sidebar"><div class="brand">' + brandLockup + '</div><div class="mobile-brand">' + brandLockup + '</div>'+
     '<p class="nav-label">SEGUIMIENTO</p><nav class="nav" aria-label="Secciones">'+navigation+'</nav><div class="sidebar-foot"><strong>David Llanos · Coaching</strong><small>'+
     (session ? esc(session.email) : 'Demo · Datos de este navegador')+'</small></div></aside>'+
     '<div class="main"><header class="topbar"><div class="crumb">Coaching / '+breadcrumb+'</div><div class="role">'+account+
@@ -876,6 +907,17 @@ document.addEventListener('click', async event => {
       emailLoginToken = '';
       showLogin();
       break;
+    case 'edit-client-profile': {
+      if (role !== 'client' || !session || !c) break;
+      const profile = clientProfileName(c);
+      dialog('Editar perfil',
+        field('firstName','Nombre','required maxlength="80" autocomplete="given-name"',profile.firstName) +
+        field('lastName','Apellidos','required maxlength="120" autocomplete="family-name"',profile.lastName) +
+        '<div class="full">' + field('email','Correo de acceso','type="email" readonly',c.email) +
+        '<p class="muted">Solo el entrenador puede cambiar el correo de acceso.</p></div>',
+        'client-profile','Guardar perfil');
+      break;
+    }
     case 'edit-admin-profile': {
       if (role !== 'coach' || !session) break;
       const profile = adminProfile();
@@ -1253,6 +1295,13 @@ async function saveSeries(key, edit) {
   }
   if (!saved || !edit.el.isConnected) return;
   const exercise = client()?.week.exercises.find(item => item.id === edit.exercise);
+  if (edit.field === 'done' && exercise && completedDays(client().week).has(exercise.day)) {
+    const exerciseDay = exercise.day;
+    render();
+    [...app.querySelectorAll('[data-action="day"]')].find(item => item.dataset.value === exerciseDay)?.focus({ preventScroll: true });
+    notify('Día completado.');
+    return;
+  }
   const output = edit.el.closest('tr')?.querySelector('[data-estimated-rm]');
   if (output && exercise) {
     const rm = estimatedRM(exercise.sets[Number(edit.set)], data.rmSettings);
@@ -1469,6 +1518,10 @@ document.addEventListener('submit', async event => {
         else c.week.exercises.push(createExercise(plan));
         break;
       }
+      case 'client-profile':
+        if (role !== 'client' || !session || !c || !values.firstName || !values.lastName) throw Error('Indica tu nombre y apellidos.');
+        Object.assign(c, { firstName: values.firstName, lastName: values.lastName, name: values.firstName + ' ' + values.lastName });
+        break;
       case 'admin-profile':
         if (role !== 'coach' || !session || !values.firstName || !values.lastName) throw Error('Indica tu nombre y apellidos.');
         next.adminProfile = { firstName: values.firstName, lastName: values.lastName };
@@ -1590,7 +1643,7 @@ document.addEventListener('submit', async event => {
     if (kind === 'event' || kind === 'schedule-reviews') agendaDate = values.date;
     render();
   }
-  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'admin-profile':'Perfil actualizado', 'demo-memberships':'Tarifas de ejemplo cargadas', 'membership-action':'Suscripción actualizada', 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión archivada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
+  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'client-profile':'Perfil actualizado', 'admin-profile':'Perfil actualizado', 'demo-memberships':'Tarifas de ejemplo cargadas', 'membership-action':'Suscripción actualizada', 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión archivada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
   if (kind === 'client' && inviting) await showInvitation(client());
 });
 

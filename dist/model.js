@@ -142,9 +142,22 @@ export function seed() {
   );
   return { version: 1, clients, agenda };
 }
-export function weekComplete(week) {
-  return week.exercises.length > 0 && week.exercises.every(exercise =>
+export function exercisesComplete(exercises) {
+  return exercises.length > 0 && exercises.every(exercise =>
     exercise.sets.length > 0 && exercise.sets.every(set => set.done === true));
+}
+export function weekComplete(week) {
+  return exercisesComplete(week.exercises);
+}
+export function completedDays(week) {
+  const groups = new Map();
+  for (const exercise of week.exercises) {
+    if (!groups.has(exercise.day)) groups.set(exercise.day, []);
+    groups.get(exercise.day).push(exercise);
+  }
+  return new Set([...groups].filter(([, exercises]) =>
+    exercisesComplete(exercises) && exercises.every(exercise => !week.skippedAtClose?.[exercise.id]?.length)
+  ).map(([day]) => day));
 }
 
 export function sealManualWeek(week) {
