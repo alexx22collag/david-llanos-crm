@@ -142,10 +142,16 @@ export function seed() {
   );
   return { version: 1, clients, agenda };
 }
-export function submitWeek(client) {
+export function weekComplete(week) {
+  return week.exercises.length > 0 && week.exercises.every(exercise =>
+    exercise.sets.length > 0 && exercise.sets.every(set => set.done === true));
+}
+
+export function submitWeek(client, mode = 'manual') {
   if (client.week.status !== 'active') throw Error('Esta semana ya se ha enviado.');
   client.week.status = 'submitted';
   client.week.submittedAt = new Date().toISOString();
+  client.week.submissionMode = mode;
 }
 export function returnWeek(client, note) {
   if (client.week.status !== 'submitted') throw Error('Solo puedes devolver una semana enviada.');
@@ -180,8 +186,8 @@ export function estimatedRM(set, input) {
   return Math.round(estimate * 10) / 10;
 }
 
-export function finishReview(client, feedback, decisions) {
-  if (client.week.status !== 'submitted') throw Error('La semana debe estar enviada.');
+export function finishReview(client, feedback, decisions, { closeActive = false } = {}) {
+  if (client.week.status !== 'submitted' && !(closeActive && client.week.status === 'active')) throw Error('La semana debe estar enviada.');
   const progression = client.week.exercises.map(exercise => {
     const choice = decisions.get(exercise.id);
     const previous = exercise.target === '' || exercise.target == null ? null : Number(exercise.target);
@@ -194,6 +200,7 @@ export function finishReview(client, feedback, decisions) {
     }
     return { id: exercise.id, action: choice.action, target: String(target) };
   });
+  if (client.week.status === 'active') submitWeek(client, 'coach');
   approveWeek(client, feedback);
   client.week.progression = progression;
   archiveWeek(client);

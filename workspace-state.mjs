@@ -1,5 +1,6 @@
+import { validBillingDate } from './dist/membership.js';
 import { weeklyReview } from './dist/agenda.js';
-import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises } from './dist/model.js';
+import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises, weekComplete } from './dist/model.js';
 import { applyStateChanges } from './dist/state-changes.js';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeEmail } from './auth.mjs';
@@ -36,11 +37,11 @@ export function clientChange(current, incoming, now = new Date()) {
     if (!isDeepStrictEqual(nextWeek, priorWeek)) invalid();
     return { ...current, measurements };
   }
-  const { status, exercises, wellbeing, submittedAt, ...weekMetadata } = nextWeek;
-  const { status: priorStatus, exercises: priorExercises, wellbeing: priorWellbeing, submittedAt: priorSubmittedAt, ...priorMetadata } = priorWeek;
+  const { status, exercises, wellbeing, submittedAt, submissionMode, ...weekMetadata } = nextWeek;
+  const { status: priorStatus, exercises: priorExercises, wellbeing: priorWellbeing, submittedAt: priorSubmittedAt, submissionMode: priorMode, ...priorMetadata } = priorWeek;
   if (!isDeepStrictEqual(weekMetadata, priorMetadata) || !['active', 'submitted'].includes(status) ||
       !Array.isArray(exercises) || exercises.length !== priorExercises.length) invalid();
-  if (status === 'active' && (!isDeepStrictEqual(wellbeing, priorWellbeing) || submittedAt !== priorSubmittedAt)) invalid();
+  if (status === 'active' && (!isDeepStrictEqual(wellbeing, priorWellbeing) || submittedAt !== priorSubmittedAt || submissionMode !== priorMode)) invalid();
   if (status === 'submitted' && (!wellbeing || Object.keys(wellbeing).sort().join(',') !== 'adherence,energy,notes,sleep' ||
       !validNumber(wellbeing.energy, [1, 10, 1]) || !validNumber(wellbeing.sleep, [0, 24, 0.5]) ||
       !validNumber(wellbeing.adherence, [0, 100, 1]) || typeof wellbeing.notes !== 'string' || wellbeing.notes.length > 1500)) invalid();
@@ -56,7 +57,12 @@ export function clientChange(current, incoming, now = new Date()) {
     }
   });
   const week = { ...priorWeek, status, exercises, wellbeing };
-  if (status === 'submitted') week.submittedAt = now.toISOString();
+  if (status === 'submitted') {
+    if (submissionMode != null && !['manual', 'automatic'].includes(submissionMode)) invalid();
+    if (submissionMode === 'automatic' && (!weekComplete(nextWeek) || !isDeepStrictEqual(wellbeing, priorWellbeing))) invalid();
+    week.submittedAt = now.toISOString();
+    if (submissionMode) week.submissionMode = submissionMode;
+  }
   return { ...current, week, measurements };
 }
 
@@ -149,8 +155,18 @@ export function updateWorkspace(session, incoming, adminEmail) {
       const bound = normalizeEmail(prior?.email) === email ? prior.googleSubject : undefined;
       const { subscription: requested, ...profile } = item;
       const priorPlan = prior?.subscription;
-      const subscription = requested?.id === priorPlan?.id ? priorPlan : catalog.get(requested?.id);
-      if (requested && !subscription) throw Error('Elige un plan válido del catálogo.');
+      const terms = requested?.id === priorPlan?.id ? priorPlan : catalog.get(requested?.id);
+      if (requested && !terms) throw Error('Elige un plan válido del catálogo.');
+      let subscription = terms;
+      if (terms && requested.startedOn !== undefined) {
+        const { startedOn, renewalOn, graceUntil, paymentStatus } = requested;
+        if (!validBillingDate(startedOn) || !['paid', 'unpaid'].includes(paymentStatus) ||
+            (terms.period === 'once' ? renewalOn !== '' : !validBillingDate(renewalOn) || renewalOn <= startedOn) ||
+            (graceUntil !== '' && (!validBillingDate(graceUntil) || graceUntil <= renewalOn || paymentStatus === 'unpaid'))) {
+          throw Error('Las fechas de la suscripción no son válidas.');
+        }
+        subscription = { ...terms, startedOn, renewalOn, graceUntil, paymentStatus };
+      }
       return { ...profile, ...(subscription ? { subscription } : {}), email, accessEnabled: item.accessEnabled === true, ...(bound ? { googleSubject: bound } : {}) };
     });
     next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []), plans, rmSettings: rmSettings(incoming.rmSettings ?? data.rmSettings), ...(exerciseCatalog === undefined ? {} : { exerciseCatalog }), ...(weeklyReview === undefined ? {} : { weeklyReview }) };

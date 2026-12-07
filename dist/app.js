@@ -1,8 +1,9 @@
+import { billingToday, addBillingDays, membershipStatus, startMembership, subscriptionEvents, updateMembership } from './membership.js';
 import { stateChanges } from './state-changes.js';
-import { demoContent, templatePlans } from './demo-content.js';
+import { demoContent, demoMemberships, templatePlans } from './demo-content.js';
 import {
   sections, uid, freshWeek, seed, submitWeek, returnWeek, archiveWeek,
-  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate
+  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate, weekComplete
 } from './model.js';
 import { dateKey, localDate, monthDays, shiftMonth, eventTypes, webLink, eventCalendar, eventMessage, postponeReview, reviewForClient, reviewAgenda, weeklyReview } from './agenda.js';
 import { dashboard, clientDirectory, directoryRows, reviewInbox, clientProfile, appointmentStatus } from './coach.js';
@@ -27,6 +28,7 @@ let clientFilter = 'all';
 let reviewFilter = 'submitted';
 let editingTemplateId = '';
 let templateEditMode = false;
+let coachCloseWeek = '';
 let catalogGroup = '';
 let managementOpen = false;
 let agendaFilter = 'all';
@@ -138,6 +140,7 @@ function commit(change, { retry = false } = {}) {
   return save;
 }
 function navigate(to) {
+  coachCloseWeek = '';
   if (managementPages.includes(to)) managementOpen = true;
   if (to === 'templates') { editingTemplateId = ''; templateEditMode = false; }
   view = to;
@@ -154,14 +157,14 @@ const stat = (label, value, hint) => '<div class="stat"><div class="label">'+lab
 function agendaPage() {
   return head('Calendario del entrenador', 'Agenda', 'Programa llamadas y revisiones para tus clientes.', btn('Horario semanal de revisión','weekly-review') + btn('+ Nueva cita', 'new-event', 'primary')) +
     '<div class="agenda-toolbar"><label>Mostrar <select id="agenda-filter">' +
-    [['all', 'Todas las citas'], ['call', 'Llamadas'], ['review', 'Revisiones']].map(([value, label]) =>
+    [['all', 'Todas las citas'], ['call', 'Llamadas'], ['review', 'Revisiones'], ['subscription','Suscripciones']].map(([value, label]) =>
       '<option value="' + value + '"' + (agendaFilter === value ? ' selected' : '') + '>' + label + '</option>').join('') +
     '</select></label></div>' + calendarPanel();
 }
 function calendarPanel() {
   const month = agendaDate.slice(0, 7);
   const today = dateKey(new Date());
-  const entries = reviewAgenda(data).filter(item => agendaFilter === 'all' || item.type === agendaFilter)
+  const entries = coachAgenda(data).filter(item => agendaFilter === 'all' || item.type === agendaFilter)
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   const onDay = entries.filter(entry => entry.date === agendaDate);
   const upcoming = entries.filter(entry => !entry.cancelled && !entry.completed && entry.date > agendaDate).slice(0, 4);
@@ -191,11 +194,17 @@ function calendarPanel() {
     '</section></div>';
 }
 
+function coachAgenda(workspace) {
+  return [...reviewAgenda(workspace), ...subscriptionEvents(workspace.clients)];
+}
+function subscriptionLabel(entry) {
+  return entry.unpaid ? 'Suscripción sin pagar' : entry.grace ? 'Fin del plazo de pago' : 'Revisar suscripción';
+}
 function eventListItem(entry, showDate = false) {
   const assigned = data.clients.find(c => c.id === entry.clientId);
-  const title = eventTypes[entry.type] + ' · ' + (assigned?.name || 'Cliente');
+  const title = (entry.type === 'subscription' ? subscriptionLabel(entry) : eventTypes[entry.type]) + ' · ' + (assigned?.name || 'Cliente');
   return '<button class="agenda-entry' + (entry.completed ? ' completed' : '') + '" data-action="show-event" data-value="' + esc(entry.id) + '">' +
-    '<span class="agenda-time">' + (showDate ? date(entry.date) + ' · ' : '') + esc(entry.time) + '</span>' +
+    '<span class="agenda-time">' + (showDate ? date(entry.date) + (entry.time ? ' · ' : '') : '') + esc(entry.time) + '</span>' +
     '<strong>' + esc(title) + '</strong>' +
     (entry.cancelled || entry.completed || entry.example ? '<span class="footer-note">' +
       [entry.cancelled || entry.completed ? appointmentStatus(entry) : '', entry.example ? 'Ejemplo' : ''].filter(Boolean).join(' · ') + '</span>' : '') + '</button>';
@@ -310,7 +319,7 @@ function training(c) {
     (days.length ? '<div class="day-tabs" aria-label="Días de entrenamiento">'+days.map(d => '<button data-action="day" data-value="'+esc(d)+'" aria-pressed="'+(d===selected)+'" class="'+(d===selected?'active':'')+'">'+esc(d)+'</button>').join('')+'</div><div>'+
       w.exercises.filter(e => e.day === selected).map(e => exercise(e, editable, coachEdit, editable ? previousExercise(c.history, e) : undefined, true)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
     '<aside><div class="week-banner"><h2>Semana '+w.number+'</h2><p data-series-progress>'+text+'</p><div class="progress" role="progressbar" aria-label="Series completadas" aria-valuenow="'+percent+'"><span style="width:'+percent+'%"></span></div></div>'+
-    '<section class="card"><h2>Objetivo</h2><p class="muted">'+esc(c.goal || 'Pendiente de definir')+'</p>'+btn('Ver revisión','view','',4)+'</section></aside></div>';
+    '<section class="card"><h2>Objetivo</h2><p class="muted">'+esc(c.goal || 'Pendiente de definir')+'</p>'+btn(editable ? 'Cerrar y enviar a revisión' : 'Ver revisión','view','',4)+'</section></aside></div>';
 }
 function reviewDecisions(week) {
   const days = [...new Set(week.exercises.map(item => item.day))];
@@ -326,7 +335,7 @@ function reviewDecisions(week) {
           '</fieldset>';
       }).join('') + '</details>').join('') +
     area('feedback','Comentario del entrenador','','maxlength="1500"') +
-    '<div class="modal-actions">' + btn('Pedir corrección','return-week') +
+    '<div class="modal-actions">' + (week.status === 'submitted' ? btn('Pedir corrección','return-week') : '') +
     '<button class="btn primary">Guardar revisión y abrir siguiente semana</button></div></form>';
 }
 
@@ -344,8 +353,18 @@ function postponeButtons(id) {
   return btn('Aplazar 1 día','postpone-review','',id + ':1') + btn('Aplazar 2 días','postpone-review','',id + ':2');
 }
 
+const reviewClock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit',
+  day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+function canCoachClose(workspace, client) {
+  const appointment = reviewForClient(workspace.agenda, client) || weeklyReview(workspace, client);
+  return client.week.status === 'active' && (!appointment ||
+    appointment.date + 'T' + appointment.time <= reviewClock.format(new Date()).replace(' ', 'T'));
+}
+
 function review(c) {
   const w = c.week;
+  const canClose = role === 'coach' && canCoachClose(data, c);
+  const forced = canClose && coachCloseWeek === c.id + ':' + w.number;
   const editable = role === 'client' && w.status === 'active';
   return '<div class="grid"><div><section class="card"><div class="card-head"><h2>Semana '+w.number+'</h2>'+badge(w)+'</div>'+
     (w.status === 'active' && w.revisionNote ? '<p class="coach-note"><strong>Corrección solicitada</strong><br>'+esc(w.revisionNote)+'</p>' : '')+
@@ -354,17 +373,20 @@ function review(c) {
       field('sleep','Horas de sueño por noche','required type="number" min="0" max="24" step="0.5"',w.wellbeing.sleep)+
       field('adherence','Adherencia (%)','required type="number" min="0" max="100"',w.wellbeing.adherence)+
       area('notes','Notas de la semana',w.wellbeing.notes,'maxlength="1500"')+
-      '<div class="full"><p class="footer-note">Al enviar, el entrenador podrá revisar tus registros en modo lectura.</p><button class="btn primary">Enviar semana</button></div></form>' :
-      readReview(w)+
+      '<div class="full"><p class="footer-note">Puedes enviar la semana aunque falten series. Tu entrenador revisará los registros que hayas guardado.</p><button class="btn primary">Cerrar y enviar a revisión</button></div></form>' :
+      readReview(w) +
+      (canClose && !forced ? '<div class="actions">' + btn('Revisar con lo registrado','coach-close-week','primary') + '</div>' : '') +
       (role === 'coach' && w.status === 'approved' ? '<div class="actions">'+btn('Archivar y abrir nueva semana','archive','primary')+'</div>' : ''))+'</section>'+
     '<section class="card"><h2>Registro de entrenamiento</h2><p class="muted">'+weeklyProgress(w).text+'</p>'+
-    (role === 'coach' && w.status === 'submitted' ? reviewDecisions(w) : (workoutLog(w) || empty('Semana sin ejercicios.')))+'</section></div>'+
+    (role === 'coach' && (w.status === 'submitted' || forced) ? reviewDecisions(w) : (workoutLog(w) || empty('Semana sin ejercicios.')))+'</section></div>'+
     '<aside>' + reviewSchedule(c) + '<section class="card"><h2>Historial</h2>'+(c.history.map((h,index) => '<button class="history" data-action="history" data-value="'+index+'"><strong>Semana '+h.number+'</strong><span class="muted">'+date(h.archivedAt)+'</span></button>').join('') || '<p class="muted">Las semanas archivadas aparecerán aquí.</p>')+'</section></aside></div>';
 }
 function readReview(w) {
   const {energy,sleep,adherence,notes} = w.wellbeing;
-  return '<div class="metric-list"><div class="metric"><span>Energía</span><strong>'+number(energy)+'/10</strong></div><div class="metric"><span>Sueño</span><strong>'+number(sleep)+' h</strong></div><div class="metric"><span>Adherencia</span><strong>'+number(adherence)+' %</strong></div></div>'+
-    '<p class="record"><strong>Notas del cliente</strong><br>'+esc(notes || 'Sin notas')+'</p>'+
+  const source = w.submissionMode === 'automatic' ? 'Semana enviada automáticamente al completar las series.' :
+    w.submissionMode === 'coach' ? 'Semana cerrada por el entrenador con los registros disponibles.' : '';
+  return (source ? '<p class="muted">' + source + '</p>' : '<div class="metric-list"><div class="metric"><span>Energía</span><strong>'+number(energy)+'/10</strong></div><div class="metric"><span>Sueño</span><strong>'+number(sleep)+' h</strong></div><div class="metric"><span>Adherencia</span><strong>'+number(adherence)+' %</strong></div></div>'+
+    '<p class="record"><strong>Notas del cliente</strong><br>'+esc(notes || 'Sin notas')+'</p>') +
     (w.status === 'approved' ? '<p class="record"><strong>Comentario del entrenador</strong><br>'+esc(w.feedback || 'Sin comentario')+'</p>' : '');
 }
 function nutrition(c) {
@@ -405,7 +427,21 @@ function subscriptionDetails(plan) {
   if (!plan) return '<p class="muted">Sin plan asignado.</p>';
   const price = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(plan.priceCents / 100);
   return '<h3>' + esc(plan.name) + '</h3><p>' + price + ' · ' + esc(planPeriods[plan.period]) + '</p>' +
-    (plan.includes.length ? '<ul class="plan-includes">' + plan.includes.map(item => '<li>' + esc(item) + '</li>').join('') + '</ul>' : '');
+    (plan.includes.length ? '<ul class="plan-includes">' + plan.includes.map(item => '<li>' + esc(item) + '</li>').join('') + '</ul>' : '') +
+    (plan.startedOn ? '<p class="muted">Alta ' + date(plan.startedOn) + '</p>' : '') +
+    (plan.renewalOn ? '<p><strong>Vence el ' + date(plan.renewalOn) + '</strong></p>' : '') +
+    (plan.graceUntil ? '<p class="muted">Puede pagar hasta el ' + date(addBillingDays(plan.graceUntil, -1)) + ' inclusive.</p>' : '') +
+    (plan.paymentStatus === 'unpaid' ? '<span class="badge gray">No pagado</span>' :
+      membershipStatus(plan) === 'expired' ? '<span class="badge gray">Vencido</span>' : '');
+}
+function membershipActions(client) {
+  const plan = client.subscription;
+  if (!plan) return '';
+  if (!plan.startedOn) return '<p class="muted">Configura la fecha de alta desde Editar ficha.</p>';
+  if (!plan.renewalOn) return '';
+  return '<div class="actions">' + btn('Registrar pago','membership-action','primary',client.id + '|paid') +
+    (plan.graceUntil || plan.paymentStatus === 'unpaid' ? '' : btn('Dar 5 días','membership-action','',client.id + '|grace')) +
+    (plan.paymentStatus === 'unpaid' ? '' : btn('Marcar no pagado','membership-action','danger',client.id + '|unpaid')) + '</div>';
 }
 function benefitRow(value = '') {
   return '<div class="benefit-row" data-benefit-row>' +
@@ -418,13 +454,13 @@ function benefitFields(includes) {
     btn('+ Añadir prestación','add-benefit') + '</fieldset>';
 }
 function plansPage() {
-  return head('', 'Tarifas', '', btn('+ Nueva tarifa', 'edit-plan', 'primary')) +
+  return head('', 'Tarifas', '', btn('Cargar tarifas de ejemplo','demo-memberships') + btn('+ Nueva tarifa', 'edit-plan', 'primary')) +
     '<div class="workspace-grid">' + ((data.plans || []).map(plan =>
       '<section class="card glass-panel">' + subscriptionDetails(plan) +
       '<div class="actions">' + btn('Editar tarifa','edit-plan','',plan.id) + '</div></section>'
     ).join('') || '<section class="card"><p class="muted">Crea una tarifa para asignarla desde la ficha de un cliente.</p></section>') + '</div>';
 }
-const coachUi = { btn, esc, longDate, date, initials, badge, number, head, eventItem: eventListItem, progress: weeklyProgress, subscriptionDetails, canAssignTemplate };
+const coachUi = { btn, esc, longDate, date, initials, badge, number, head, eventItem: eventListItem, progress: weeklyProgress, subscriptionDetails, membershipActions, canAssignTemplate };
 function templateIcon(label, action, value, icon, state = '') {
   return '<button type="button" class="btn template-icon" title="' + esc(label) + '" aria-label="' + esc(label) +
     '" data-action="' + action + '" data-value="' + esc(value) + '"' + state + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -514,7 +550,7 @@ function render() {
     3: role === 'client' ? btn('+ Nueva medición','measure','primary') : '',
   }[index] || '';
   const coachView = {
-    home: () => dashboard({ data: { ...data, agenda: reviewAgenda(data) }, ui: coachUi, today: dateKey(new Date()) }),
+    home: () => dashboard({ data: { ...data, agenda: coachAgenda(data) }, ui: coachUi, today: dateKey(new Date()) }),
     agenda: agendaPage,
     templates: templatesPage,
     plans: plansPage,
@@ -522,7 +558,7 @@ function render() {
     resources: () => head('', 'Recursos', '', btn('+ Añadir recurso','new-resource','primary')) + resources(),
     clients: () => clientDirectory({ data, ui: coachUi, query: clientQuery, filter: clientFilter }),
     reviews: () => reviewInbox({ data, ui: coachUi, filter: reviewFilter }),
-    profile: () => clientProfile({ client: c, data: { ...data, agenda: reviewAgenda(data) }, ui: coachUi, signedIn: ['google', 'cloudflare'].includes(authMode), googleLoginEnabled })
+    profile: () => clientProfile({ client: c, data: { ...data, agenda: coachAgenda(data) }, ui: coachUi, signedIn: ['google', 'cloudflare'].includes(authMode), googleLoginEnabled })
   }[view];
   const content = coachView ? coachView() :
     head(esc(c.name),sections[index] || 'Mi plan',captions[index],action) +
@@ -537,7 +573,7 @@ function render() {
     : sections.map(navButton).join('') + navButton('Mi plan', '6', view === '6');
   const breadcrumb = isManagement ? coachPages[view] : isProfile ? esc(c.name) :
     (inClient ? esc(c.name) + ' / ' : '') + (sections[index] || 'Mi plan');
-  const account = session ? (role === 'client' ? '<div class="notice-center" data-notice-center>' + noticeCenter() + '</div>' : '') + '<span class="account-role">' + (role === 'coach' ? 'Administrador' : 'Cliente') + '</span>' +
+  const account = session ? ('<div class="notice-center" data-notice-center>' + noticeCenter() + '</div>') + '<span class="account-role">' + (role === 'coach' ? 'Administrador' : 'Cliente') + '</span>' +
     btn('Salir', 'sign-out') : '<select aria-label="Vista de demostración" id="role"><option value="coach" '+(role==='coach'?'selected':'')+'>Vista entrenador</option><option value="client" '+(role==='client'?'selected':'')+'>Vista cliente</option></select>';
   app.innerHTML = '<div class="shell' + (role === 'coach' ? ' dashboard-shell' : '') + '"><aside class="sidebar"><div class="brand">' + brandLockup + '</div><div class="mobile-brand">' + brandLockup + '</div>'+
     '<p class="nav-label">SEGUIMIENTO</p><nav class="nav" aria-label="Secciones">'+navigation+'</nav><div class="sidebar-foot"><strong>David Llanos · Coaching</strong><small>'+
@@ -689,6 +725,7 @@ function clientDialog(item, invite = false) {
     field('name', 'Nombre', 'required maxlength="100"', item?.name) +
     field('email', 'Correo electrónico', 'required type="email" maxlength="200"', item?.email) +
     selectField('planId','Plan contratado',[['','Sin plan'],...(data.plans || []).map(plan => [plan.id,plan.name])],item?.subscription?.id) +
+    field('startedOn','Fecha de alta del plan','type="date"',item?.subscription?.startedOn || item?.createdOn || billingToday()) +
     area('goal', 'Objetivo', item?.goal, 'maxlength="300"') +
     area('coachNotes', 'Notas privadas del entrenador', item?.coachNotes, 'maxlength="2000"'),
     'client', item ? 'Guardar ficha' : invite ? 'Crear e invitar' : 'Crear ficha', item?.id);
@@ -877,13 +914,42 @@ document.addEventListener('click', async event => {
       break;
     }
     case 'new-event': eventDialog(); break;
+    case 'demo-memberships':
+      if (role === 'coach') dialog('Cargar tarifas de ejemplo',
+        '<p class="full">Añade tarifas ficticias y estados de prueba a las fichas de demostración que estén sin plan.</p>',
+        'demo-memberships','Cargar tarifas');
+      break;
+    case 'membership-action': {
+      if (role !== 'coach') break;
+      const [id, decision] = value.split('|');
+      const member = data.clients.find(item => item.id === id);
+      const plan = member?.subscription;
+      if (!plan?.renewalOn) break;
+      const title = { paid: 'Registrar pago', grace: 'Dar 5 días de plazo', unpaid: 'Marcar como no pagado' }[decision];
+      if (!title) break;
+      const copy = {
+        paid: 'Se renovará el plan durante otro periodo y se levantará la suspensión por impago si la tenía.',
+        grace: 'El cliente podrá seguir entrando durante los cinco días de plazo.',
+        unpaid: 'Se cerrará su sesión y quedará inactivo. Su ficha y su historial seguirán guardados.'
+      };
+      dialog(title + ' · ' + esc(member.name), '<p class="full">' + copy[decision] + '</p>' +
+        field('member','', 'type="hidden"',id) + field('decision','', 'type="hidden"',decision) +
+        field('renewal','', 'type="hidden"',plan.renewalOn), 'membership-action',title);
+      break;
+    }
     case 'show-event':
     case 'edit-event':
     case 'toggle-event':
     case 'complete-event':
     case 'export-event': {
       if (role !== 'coach') break;
-      const entry = reviewAgenda(data).find(item => item.id === value);
+      const entry = coachAgenda(data).find(item => item.id === value);
+      if (entry?.type === 'subscription') {
+        const member = data.clients.find(item => item.id === entry.clientId);
+        if (member) dialog(subscriptionLabel(entry) + ' · ' + esc(member.name),
+          '<div class="full">' + subscriptionDetails(member.subscription) + membershipActions(member) + '</div>', 'event-details', '');
+        break;
+      }
       if (!entry) break;
       if (action === 'show-event') eventDetails(entry);
       if (action === 'edit-event') eventDialog(entry);
@@ -973,6 +1039,13 @@ document.addEventListener('click', async event => {
       }
       break;
     }
+    case 'coach-close-week':
+      if (role === 'coach' && c && canCoachClose(data, c)) {
+        coachCloseWeek = c.id + ':' + c.week.number;
+        render();
+        app.querySelector('[data-form="approve"]')?.scrollIntoView({ block: 'nearest' });
+      }
+      break;
     case 'return-week':
       dialog('Pedir corrección', area('reason', '¿Qué debe corregir el cliente?', '', 'required maxlength="1500"'), 'return-week', 'Devolver semana');
       break;
@@ -1122,6 +1195,7 @@ async function saveSeries(key, edit) {
         if ((edit.field === 'reps' || edit.field === 'done') && set.weight === '' &&
             (set.reps !== '' || set.done) && edit.displayedWeight !== '') set.weight = edit.displayedWeight;
       }
+      if (unsavedSeries.size === 1 && !c.week.revisionNote && weekComplete(c.week)) submitWeek(c, 'automatic');
     }, edit.id, true);
   });
   pendingSave = save.catch(() => {});
@@ -1131,6 +1205,12 @@ async function saveSeries(key, edit) {
     unsavedSeries.size ? 'Registros pendientes…' : 'Guardado';
   const retry = app.querySelector('[data-retry-series]');
   if (retry) retry.hidden = !unsavedSeries.size;
+  if (saved && client()?.id === edit.id && client().week.submissionMode === 'automatic') {
+    stopRest();
+    navigate('4');
+    notify('Rutina completa enviada a revisión.');
+    return;
+  }
   if (!saved || !edit.el.isConnected) return;
   const exercise = client()?.week.exercises.find(item => item.id === edit.exercise);
   const output = edit.el.closest('tr')?.querySelector('[data-estimated-rm]');
@@ -1310,7 +1390,7 @@ document.addEventListener('submit', async event => {
         break;
       }
       case 'client': {
-        const { planId, ...profile } = values;
+        const { planId, startedOn, ...profile } = values;
         const chosen = planId ? next.plans?.find(plan => plan.id === planId) : null;
         if (planId && !chosen) throw Error('Elige un plan válido.');
         if (!values.name) throw Error('Escribe el nombre del cliente.');
@@ -1320,13 +1400,17 @@ document.addEventListener('submit', async event => {
         if (existing) {
           Object.assign(existing, profile);
           if (!chosen) delete existing.subscription;
-          else if (existing.subscription?.id !== chosen.id) existing.subscription = structuredClone(chosen);
+          else if (existing.subscription?.id !== chosen.id || existing.subscription.startedOn !== startedOn) {
+            const previous = existing.subscription?.id === chosen.id ? existing.subscription : null;
+            existing.subscription = startMembership(previous || chosen, startedOn);
+            if (previous?.paymentStatus === 'unpaid') existing.subscription.paymentStatus = 'unpaid';
+          }
           nextClientId = existing.id;
           break;
         }
         const week = freshWeek(c?.week.number);
         nextClientId = uid();
-        next.clients.push({id:nextClientId,createdOn:dateKey(new Date()),...profile,...(chosen ? { subscription: structuredClone(chosen) } : {}),week,history:[],measurements:[],nutrition:'',...(inviting ? {accessEnabled:true} : {})});
+        next.clients.push({id:nextClientId,createdOn:dateKey(new Date()),...profile,...(chosen ? { subscription: startMembership(chosen, startedOn || billingToday()) } : {}),week,history:[],measurements:[],nutrition:'',...(inviting ? {accessEnabled:true} : {})});
         break;
       }
       case 'exercise': {
@@ -1339,6 +1423,24 @@ document.addEventListener('submit', async event => {
         if (existing && !picked) Object.assign(plan, { exerciseId: existing.exerciseId ?? '', muscleGroup: existing.muscleGroup ?? '' });
         if (existing) c.week.exercises[index] = updateExercise(existing, plan);
         else c.week.exercises.push(createExercise(plan));
+        break;
+      }
+      case 'demo-memberships': {
+        if (role !== 'coach') throw Error('Solo el entrenador puede cargar tarifas.');
+        const sample = demoMemberships();
+        next.plans ??= [];
+        next.plans.push(...sample.plans.filter(plan => !next.plans.some(item => item.id === plan.id)));
+        for (const [id, plan] of sample.assignments) {
+          const member = next.clients.find(item => item.id === id);
+          if (member && !member.subscription) member.subscription = plan;
+        }
+        break;
+      }
+      case 'membership-action': {
+        if (role !== 'coach') throw Error('Solo el entrenador puede gestionar la suscripción.');
+        const member = next.clients.find(item => item.id === values.member);
+        if (!member?.subscription || member.subscription.renewalOn !== values.renewal) throw Error('La renovación cambió. Vuelve a abrir la ficha.');
+        member.subscription = updateMembership(member.subscription, values.decision);
         break;
       }
       case 'weekly-review':
@@ -1418,7 +1520,9 @@ document.addEventListener('submit', async event => {
       case 'approve':
         completeReviewEvents(next, c);
         finishReview(c, values.feedback, new Map(c.week.exercises.map(e =>
-          [e.id, { action: values['decision-' + e.id], target: values['target-' + e.id] }])));
+          [e.id, { action: values['decision-' + e.id], target: values['target-' + e.id] }])),
+          { closeActive: role === 'coach' && coachCloseWeek === c.id + ':' + c.week.number && canCoachClose(data, c) });
+        coachCloseWeek = '';
         break;
       case 'return-week': returnWeek(c,values.reason); break;
       case 'revoke-access': c.accessEnabled = false; break;
@@ -1437,7 +1541,7 @@ document.addEventListener('submit', async event => {
     if (kind === 'event' || kind === 'schedule-reviews') agendaDate = values.date;
     render();
   }
-  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión guardada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
+  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'demo-memberships':'Tarifas de ejemplo cargadas', 'membership-action':'Suscripción actualizada', 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión guardada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
   if (kind === 'client' && inviting) await showInvitation(client());
 });
 
@@ -1459,9 +1563,10 @@ function readNoticeKeys() {
     return Array.isArray(saved) ? saved : [];
   } catch { return []; }
 }
-const noticeKey = item => JSON.stringify([item.id, item.date, item.time, item.updatedAt]);
+const noticeKey = item => JSON.stringify([item.id, item.date, item.time, item.updatedAt, item.unpaid]);
 function currentNotices() {
-  return [...(liveAgenda ?? data.agenda)].sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const items = role === 'coach' ? subscriptionEvents(data.clients).filter(item => item.date <= billingToday()) : (liveAgenda ?? data.agenda);
+  return [...items].sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
 }
 function noticeCenter() {
   const items = currentNotices();
@@ -1472,10 +1577,12 @@ function noticeCenter() {
     (unread ? '<span class="notice-badge" aria-hidden="true">' + unread + '</span>' : '') +
     '</summary><section class="notice-panel" aria-label="Avisos de agenda"><div class="card-head"><h2>Notificaciones</h2>' +
     (unread ? btn('Marcar leídas','read-notices') : '') + '</div>' +
-    (items.map(item => '<article class="notice-item"><strong>' + (item.type === 'review' ? 'Revisión programada' : 'Llamada programada') +
-      '</strong><p>' + longDate(item.date) + ' · ' + esc(item.time) + '</p>' +
+    (items.map(item => '<article class="notice-item"><strong>' + (item.type === 'subscription' ? esc(subscriptionLabel(item) + ' · ' + (data.clients.find(client => client.id === item.clientId)?.name || 'Cliente')) :
+      item.type === 'review' ? 'Revisión programada' : 'Llamada programada') +
+      '</strong><p>' + longDate(item.date) + (item.time ? ' · ' + esc(item.time) : '') + '</p>' +
+      (item.type === 'subscription' ? btn('Revisar suscripción','show-event','',item.id) : '') +
       (item.type === 'call' && item.link ? external('Abrir llamada', item.link) : '') +
-      '</article>').join('') || '<p class="muted">No tienes citas ni revisiones pendientes.</p>') + '</section></details>';
+      '</article>').join('') || '<p class="muted">' + (role === 'coach' ? 'No tienes suscripciones pendientes.' : 'No tienes citas ni revisiones pendientes.') + '</p>') + '</section></details>';
 }
 function refreshNotices() {
   const center = app.querySelector('[data-notice-center]');
@@ -1491,6 +1598,7 @@ function refreshNotices() {
 }
 async function refreshLive() {
   if (!session || document.hidden || liveRefresh || stateWrites || session.passwordChange) return;
+  if (role === 'coach') refreshNotices();
   liveRefresh = true;
   const before = revision;
   try {

@@ -1,3 +1,4 @@
+import { clientIsActive } from './dist/membership.js';
 import { createHash, createPublicKey, randomBytes, randomInt, scrypt, timingSafeEqual, verify } from 'node:crypto';
 import { promisify } from 'node:util';
 
@@ -46,7 +47,7 @@ export function getAccess(email, clients, adminEmail) {
   const normalized = normalizeEmail(email);
   if (!normalized) return null;
   if (normalized === adminEmail) return { role: 'coach', email: normalized };
-  const client = clients.find(item => item.accessEnabled === true && normalizeEmail(item.email) === normalized);
+  const client = clients.find(item => normalizeEmail(item.email) === normalized && clientIsActive(item));
   return client ? { role: 'client', email: normalized, clientId: client.id } : null;
 }
 

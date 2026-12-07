@@ -1,3 +1,4 @@
+import { addBillingDays, billingToday, startMembership, updateMembership } from './membership.js';
 import { archiveWeek, approveWeek, createExercise, freshWeek, submitWeek } from './model.js';
 
 const movements = [
@@ -68,4 +69,26 @@ export function demoContent() {
     return client;
   });
   return { clients, templates, resources: technique, agenda: [] };
+}
+
+export function demoMemberships(today = billingToday()) {
+  const plans = [
+    { id: 'demo-plan-base', name: 'Base · Ejemplo', period: 'month', priceCents: 3900,
+      includes: ['Rutina personalizada de 3 días', 'Registro de series y evolución', 'Vídeos de técnica asignados', 'Una revisión mensual'] },
+    { id: 'demo-plan-pro', name: 'Seguimiento · Ejemplo', period: 'month', priceCents: 6900,
+      includes: ['Rutina personalizada de hasta 4 días', 'Revisión semanal', 'Ajustes de cargas y progresión', 'Una llamada mensual', 'Seguimiento por WhatsApp'] },
+    { id: 'demo-plan-team', name: 'Integral · Ejemplo', period: 'quarter', priceCents: 24900,
+      includes: ['Plan trimestral de entrenamiento', 'Revisión y ajuste semanal', 'Pautas de nutrición', 'Dos llamadas al mes', 'Seguimiento de mediciones y prioridades'] }
+  ];
+  const due = { ...startMembership(plans[1], addBillingDays(today, -31)), renewalOn: today };
+  return {
+    plans,
+    assignments: [
+      ['demo-client-1', startMembership(plans[0], today)],
+      ['demo-client-2', startMembership(plans[2], today)],
+      ['demo-client-5', due],
+      ['demo-client-3', updateMembership(due, 'grace', today)],
+      ['demo-client-4', updateMembership(due, 'unpaid', today)]
+    ]
+  };
 }

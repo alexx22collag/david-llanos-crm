@@ -1,3 +1,4 @@
+import { clientIsActive } from './membership.js';
 import { dateKey, localDate, eventTypes } from './agenda.js';
 
 const dayFormat = new Intl.DateTimeFormat('es-ES', { weekday: 'short' });
@@ -23,7 +24,7 @@ export function upcomingEvents(agenda, now = new Date()) {
 }
 
 export const directoryFilters = {
-  all: 'Todos', active: 'En curso', submitted: 'Por revisar',
+  all: 'Todos', active: 'Activos', inactive: 'Inactivos', submitted: 'Por revisar',
   approved: 'Aprobados', unassigned: 'Sin rutina'
 };
 export const inboxFilters = { submitted: 'Por revisar', approved: 'Por archivar', archived: 'Historial' };
@@ -33,7 +34,8 @@ export function filteredClients(clients, query, filter) {
   const match = normalize(query.trim());
   return clients.filter(client => {
     const state = client.week.status === 'active' && !client.week.exercises.length ? 'unassigned' : client.week.status;
-    return (filter === 'all' || filter === state) && normalize(client.name + ' ' + client.email).includes(match);
+    const matchesStatus = filter === 'active' ? clientIsActive(client) : filter === 'inactive' ? !clientIsActive(client) : filter === state;
+    return (filter === 'all' || matchesStatus) && normalize(client.name + ' ' + client.email).includes(match);
   }).sort((a, b) => a.name.localeCompare(b.name, 'es'));
 }
 
@@ -127,7 +129,8 @@ export function directoryRows(data, { esc, initials, progress, badge }, query, f
       '<span class="avatar">' + esc(initials(client.name)) + '</span><span class="directory-name"><strong>' + esc(client.name) + '</strong>' +
       '<small>' + esc(client.email) + '</small></span><span class="directory-progress"><span>' + activity.text + '</span>' +
       '<span class="client-meter" aria-hidden="true"><i style="width:' + activity.percent + '%"></i></span></span>' +
-      (noRoutine ? '<span class="badge gray">Sin rutina</span>' : badge(client.week)) + '</button>';
+      '<span class="directory-status">' + (noRoutine ? '<span class="badge gray">Sin rutina</span>' : badge(client.week)) +
+      '<span class="badge ' + (clientIsActive(client) ? 'green">Activo' : 'gray">Inactivo') + '</span></span></button>';
   }).join('');
   return '<p class="directory-count" role="status">' + matches.length + (matches.length === 1 ? ' cliente' : ' clientes') + '</p>' +
     (rows || '<div class="workspace-empty"><strong>No hay coincidencias</strong><p>Prueba con otro filtro o nombre.</p></div>');
@@ -162,7 +165,7 @@ export function reviewInbox({ data, ui, filter }) {
 }
 
 export function clientProfile({ client, data, ui, signedIn, googleLoginEnabled }) {
-  const { btn, esc, initials, badge, progress, eventItem, number, subscriptionDetails, canAssignTemplate } = ui;
+  const { btn, esc, initials, badge, progress, eventItem, number, subscriptionDetails, membershipActions, canAssignTemplate } = ui;
   const activity = progress(client.week);
   const latest = [...client.measurements].sort((a, b) => b.date.localeCompare(a.date))[0];
   const next = upcomingEvents(data.agenda).find(item => item.clientId === client.id);
@@ -183,9 +186,9 @@ export function clientProfile({ client, data, ui, signedIn, googleLoginEnabled }
     (latest ? number(latest.weight) + ' kg' : 'Sin mediciones') + '</p>' + btn('Ver evolución', 'view', '', '2') +
     '</section><section class="card glass-panel"><h2>Notas privadas</h2><p class="record">' +
     esc(client.coachNotes || 'Añade observaciones desde Editar ficha.') + '</p></section></div>' +
-    '<section class="card glass-panel"><h2>Plan contratado</h2>' + subscriptionDetails(client.subscription) + '</section>' +
+    '<section class="card glass-panel"><h2>Plan contratado</h2>' + subscriptionDetails(client.subscription) + membershipActions(client) + '</section>' +
     (signedIn ? '<section class="card glass-panel"><div class="card-head"><h2>Acceso a la app</h2><span class="badge ' +
-      (client.accessEnabled ? 'green">Habilitado' : 'gray">Sin acceso') + '</span></div><p>' + esc(client.email) +
+      (clientIsActive(client) ? 'green">Habilitado' : 'gray">Sin acceso') + '</span></div><p>' + esc(client.email) +
       '</p><p class="muted">Entra con su correo y contraseña' + (googleLoginEnabled ? ', o con Google si usa ese mismo correo.' : '.') + '</p><div class="actions">' +
       btn(client.accessEnabled ? 'Compartir invitación' : 'Habilitar acceso e invitar', 'invite-client', 'primary') +
       (client.accessEnabled ? btn('Nueva contraseña temporal', 'reset-password') + btn('Revocar acceso', 'revoke-access') : '') +

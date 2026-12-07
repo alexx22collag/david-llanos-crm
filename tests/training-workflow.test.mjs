@@ -1,8 +1,10 @@
+import { accountStore } from '../account-store.mjs';
+import { billingToday, clientIsActive, membershipStatus, startMembership, subscriptionEvents, updateMembership } from '../dist/membership.js';
 import { postponeReview, reviewAgenda, weeklyReview } from '../dist/agenda.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { demoContent } from '../dist/demo-content.js';
-import { estimatedRM, finishReview } from '../dist/model.js';
+import { estimatedRM, finishReview, submitWeek } from '../dist/model.js';
 import { applyStateChanges, stateChanges } from '../dist/state-changes.js';
 import { updateWorkspace, view } from '../workspace-state.mjs';
 
@@ -136,4 +138,69 @@ test('la revisión semanal sigue el día configurado y admite una excepción ind
   clients[0].history.push({ archivedAt: '2026-12-13T21:00:00Z' });
   clients[0].week.number++;
   assert.equal(weeklyReview(schedule, clients[0]).date, '2026-12-20');
+});
+
+test('la suscripción pasa de vigente a vencida, admite cinco días y puede renovarse', () => {
+  const plan = startMembership({ id:'monthly', period:'month' }, '2028-01-31');
+  assert.equal(plan.renewalOn, '2028-02-29');
+  const person = { accessEnabled: true, subscription: plan };
+  assert.equal(clientIsActive(person, '2028-02-28'), true);
+  assert.equal(clientIsActive(person, '2028-02-29'), false);
+  const extended = updateMembership(plan, 'grace', '2028-02-29');
+  assert.equal(extended.graceUntil, '2028-03-05');
+  assert.equal(membershipStatus(extended,'2028-03-04'),'grace');
+  assert.equal(membershipStatus(extended,'2028-03-05'),'expired');
+  assert.deepEqual(subscriptionEvents([{ ...person, id:'1', subscription:extended }]).map(x => x.date),
+    ['2028-02-29','2028-03-05']);
+  const unpaid = updateMembership(extended, 'unpaid', '2028-03-02');
+  assert.equal(clientIsActive({ ...person, subscription:unpaid }, '2028-03-02'), false);
+  assert.equal(updateMembership(plan, 'paid', '2028-02-29').renewalOn, '2028-03-31');
+  assert.equal(billingToday(new Date('2029-01-31T23:15:00Z')), '2029-02-01');
+});
+
+test('el impago termina las sesiones y pagar recupera el acceso conservando la ficha', () => {
+  const adminEmail = 'coach@example.test';
+  const store = accountStore(':memory:', adminEmail);
+  const coach = store.signIn({ email:adminEmail, subject:'coach' }, 3600);
+  let snapshot = store.read(coach);
+  const sample = demoContent();
+  const client = sample.clients[0];
+  const plan = { id:'month', name:'Mensual', priceCents:5000, period:'month', includes:['Rutina'] };
+  client.accessEnabled = true;
+  client.subscription = startMembership(plan, billingToday());
+  assert.equal(store.write(coach, { ...snapshot.data, clients:[client], plans:[plan] }, snapshot.revision).status, 200);
+  const session = store.signIn({ email:client.email, subject:'member' }, 3600);
+  assert.ok(store.read(session));
+  snapshot = store.read(coach);
+  snapshot.data.clients[0].subscription = updateMembership(snapshot.data.clients[0].subscription, 'unpaid');
+  assert.equal(store.write(coach, snapshot.data, snapshot.revision).status, 200);
+  assert.equal(store.read(session), null);
+  snapshot = store.read(coach);
+  assert.equal(snapshot.data.clients[0].history.length, 3);
+  snapshot.data.clients[0].subscription = updateMembership(snapshot.data.clients[0].subscription, 'paid');
+  assert.equal(store.write(coach, snapshot.data, snapshot.revision).status, 200);
+  assert.equal(store.read(session), null);
+  assert.ok(store.signIn({ email:client.email, subject:'member' }, 3600));
+  store.close();
+});
+
+test('el envío automático exige todas las series y el cierre del entrenador admite una semana parcial', () => {
+  const data = { version: 1, ...demoContent() };
+  const client = data.clients[2];
+  const session = { data, access: { role:'client', clientId:client.id } };
+  const incoming = structuredClone(view(session).data);
+  const draft = incoming.clients[0];
+  submitWeek(draft, 'automatic');
+  assert.throws(() => updateWorkspace(session, incoming, 'coach@example.test'), /editar/);
+  for (const exercise of draft.week.exercises) for (const set of exercise.sets) set.done = true;
+  const sent = updateWorkspace(session, incoming, 'coach@example.test').clients[2];
+  assert.equal(sent.week.status, 'submitted');
+  assert.equal(sent.week.submissionMode, 'automatic');
+
+  const choices = new Map(client.week.exercises.map(exercise => [exercise.id, { action:'keep' }]));
+  assert.throws(() => finishReview(client, '', choices), /enviada/);
+  finishReview(client, 'Seguimiento parcial.', choices, { closeActive: true });
+  assert.equal(client.history[0].submissionMode, 'coach');
+  assert.equal(client.history[0].exercises[0].sets[0].done, false);
+  assert.equal(client.week.status, 'active');
 });

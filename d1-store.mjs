@@ -35,11 +35,9 @@ export function d1Store(db, adminEmail, adminHash) {
       const now = Date.now();
       const session = await query(
         `SELECT 1 FROM sessions s CROSS JOIN workspace w
-          LEFT JOIN credentials c ON c.email=s.email AND c.client_id=s.client_id
           WHERE s.key=? AND s.expires>? AND w.revision=?
-            AND ((s.email=? AND s.client_id='' AND s.hash=?) OR
-              (s.email<>? AND c.hash=s.hash AND c.must_change=0 AND (c.expires=0 OR c.expires>?)))`,
-        tokenHash(token), now, Number(revision), adminEmail, adminHash, adminEmail, now
+            AND s.email=? AND s.client_id='' AND s.hash=?`,
+        tokenHash(token), now, Number(revision), adminEmail, adminHash
       ).first();
       return Boolean(session);
     },
@@ -126,6 +124,11 @@ export function d1Store(db, adminEmail, adminHash) {
       ];
       // Each part ends at a Unicode code point boundary.
       if (session.access.role === 'coach') {
+        const suspended = next.clients.filter(item => item.subscription?.paymentStatus === 'unpaid').map(item => item.email);
+        if (suspended.length) statements.push(query(
+          'DELETE FROM sessions WHERE ' + guard + ' AND email IN (SELECT value FROM json_each(?))',
+          expectedRevision, JSON.stringify(suspended)
+        ));
         statements.push(query(`DELETE FROM credentials WHERE ${guard} AND NOT EXISTS (
           SELECT 1 FROM json_each(?) AS client WHERE json_extract(client.value, '$.id')=credentials.client_id
           AND json_extract(client.value, '$.email')=credentials.email)`,

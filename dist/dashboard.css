@@ -616,3 +616,5 @@
 @media (max-width: 700px) {
   .notice-panel { inset-inline: 0 auto; }
 }
+
+.directory-status { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }

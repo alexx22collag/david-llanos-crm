@@ -139,6 +139,9 @@ export function accountStore(file, adminEmail) {
       const result = db.prepare('UPDATE workspace SET data=?, revision=revision+1 WHERE id=1 AND revision=?')
         .run(JSON.stringify(next), expectedRevision);
       if (result.changes && access.role === 'coach') {
+        for (const item of next.clients) {
+          if (item.subscription?.paymentStatus === 'unpaid') db.prepare('DELETE FROM sessions WHERE email=?').run(item.email);
+        }
         const enabled = new Map(next.clients.filter(item => item.accessEnabled).map(item => [item.id, item.email]));
         for (const link of db.prepare('SELECT key, email, client_id FROM email_links').all()) {
           if (enabled.get(link.client_id) !== link.email) db.prepare('DELETE FROM email_links WHERE key=?').run(link.key);
