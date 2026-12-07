@@ -1,3 +1,4 @@
+import { measurementHistory } from './model.js';
 import { clientIsActive } from './membership.js';
 import { dateKey, localDate, eventTypes, reviewForClient, weeklyReview } from './agenda.js';
 
@@ -171,7 +172,7 @@ export function reviewInbox({ data, ui, filter }) {
 export function clientProfile({ client, data, ui, signedIn, googleLoginEnabled }) {
   const { btn, esc, initials, badge, progress, eventItem, number, subscriptionDetails, membershipActions, canAssignTemplate } = ui;
   const activity = progress(client.week);
-  const latest = [...client.measurements].sort((a, b) => b.date.localeCompare(a.date))[0];
+  const latest = measurementHistory(client.measurements, 'weight').at(-1);
   const next = upcomingEvents(data.agenda).find(item => item.clientId === client.id);
   return '<section class="card glass-panel profile-lead"><div class="profile-name"><span class="avatar">' + esc(initials(client.name)) +
     '</span><div><h1 tabindex="-1">' + esc(client.name) + '</h1><p>' + esc(client.email) + '</p></div></div>' +
@@ -187,7 +188,7 @@ export function clientProfile({ client, data, ui, signedIn, googleLoginEnabled }
     (next ? eventItem(next, true) : '<p class="muted">Aún no hay citas programadas.</p>') + '</section></div>' +
     '<div class="workspace-grid"><section class="card glass-panel"><h2>Objetivo</h2><p class="record">' +
     esc(client.goal || 'Pendiente de definir') + '</p><h3>Último peso registrado</h3><p>' +
-    (latest ? number(latest.weight) + ' kg' : 'Sin mediciones') + '</p>' + btn('Ver evolución', 'view', '', '2') +
+    (latest ? number(latest.weight) + ' kg' : 'Sin registros de peso') + '</p>' + btn('Ver evolución', 'view', '', '2') +
     '</section><section class="card glass-panel"><h2>Notas privadas</h2><p class="record">' +
     esc(client.coachNotes || 'Añade observaciones desde Editar ficha.') + '</p></section></div>' +
     '<section class="card glass-panel"><h2>Plan contratado</h2>' + subscriptionDetails(client.subscription) + membershipActions(client) + '</section>' +

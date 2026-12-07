@@ -4,7 +4,7 @@ import { postponeReview, reviewAgenda, weeklyReview } from '../dist/agenda.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { demoContent } from '../dist/demo-content.js';
-import { archiveWeek, estimatedRM, finishReview, submitWeek } from '../dist/model.js';
+import { archiveWeek, estimatedRM, finishReview, measurementHistory, submitWeek } from '../dist/model.js';
 import { applyStateChanges, stateChanges } from '../dist/state-changes.js';
 import { updateWorkspace, view } from '../workspace-state.mjs';
 
@@ -310,4 +310,19 @@ test('el cambio de plan se solicita solo en el plazo y se programa una tarea par
   const applied = updateWorkspace({ data:approved, access:coach },paid,coach.email);
   assert.equal(applied.clients[2].subscription.id,'other');
   assert.equal(applied.clients[2].planChange.status,'applied');
+});
+
+test('las medidas corporales son opcionales, se conservan por fecha y no necesitan peso', () => {
+  const data = { version:1, ...demoContent() };
+  const client = data.clients[2];
+  const session = { data, access:{role:'client',clientId:client.id} };
+  const input = structuredClone(view(session).data);
+  input.clients[0].measurements.push({ date:'2030-01-03', chest:104.5, rightBiceps:31, leftCalf:34 });
+  const result = updateWorkspace(session,input,'coach@example.test').clients[2];
+  assert.deepEqual(result.measurements.at(-1),{date:'2030-01-03',chest:104.5,rightBiceps:31,leftCalf:34});
+  assert.equal(measurementHistory(result.measurements,'weight').length,3);
+  assert.equal(measurementHistory(result.measurements,'chest').length,1);
+  assert.equal(measurementHistory(result.measurements,'back').length,0);
+  input.clients[0].measurements.push({ date:'2030-01-04', hips:'' });
+  assert.throws(() => updateWorkspace(session,input,'coach@example.test'),/mediciones/);
 });

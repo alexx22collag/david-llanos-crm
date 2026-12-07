@@ -3,7 +3,7 @@ import { stateChanges } from './state-changes.js';
 import { demoContent, demoMemberships, templatePlans } from './demo-content.js';
 import {
   sections, uid, freshWeek, seed, submitWeek, returnWeek, archiveWeek,
-  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate, weekComplete, sealManualWeek, completedDays
+  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate, weekComplete, sealManualWeek, completedDays, measurementFields, hasMeasurement, measurementHistory
 } from './model.js';
 import { dateKey, localDate, monthDays, shiftMonth, eventTypes, webLink, eventCalendar, eventMessage, postponeReview, reviewForClient, reviewAgenda, weeklyReview } from './agenda.js';
 import { dashboard, clientDirectory, directoryRows, reviewInbox, clientProfile, appointmentStatus } from './coach.js';
@@ -34,6 +34,8 @@ let managementOpen = false;
 let agendaFilter = 'all';
 let authMode = '';
 let videoGroup = '';
+let metricKey = '';
+let measurementLimit = 12;
 let session = null;
 let revision = 0;
 let pendingSave = Promise.resolve();
@@ -402,19 +404,49 @@ function nutrition(c) {
 }
 function measurements(c) {
   const rows = [...c.measurements].sort((a,b) => b.date.localeCompare(a.date));
-  return '<section class="card"><h2>Registro de mediciones</h2>'+(rows.length ? '<div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Peso</th><th>Cintura</th></tr></thead><tbody>'+rows.map(m => '<tr><td>'+date(m.date)+'</td><td>'+number(m.weight)+' kg</td><td>'+(m.waist === ''?'—':number(m.waist)+' cm')+'</td></tr>').join('')+'</tbody></table></div>' : empty('Todavía no hay mediciones.'))+'</section>';
+  return '<section class="card"><h2>Últimas mediciones</h2><div class="measurement-grid">' +
+    measurementFields.map(({ key, label, unit }) => {
+      const latest = rows.find(row => hasMeasurement(row[key]));
+      return '<div class="measurement-item"><span>' + esc(label) + '</span><strong>' +
+        (latest ? number(latest[key]) + ' ' + unit : 'Sin registros') + '</strong>' +
+        (latest ? '<small class="muted">' + date(latest.date) + '</small>' : '') + '</div>';
+    }).join('') + '</div></section><section class="card"><div class="card-head"><h2>Historial de mediciones</h2>' +
+    btn('Ver progreso','view','',2) + '</div>' +
+    (rows.slice(0,measurementLimit).map((row, index) => {
+      const count = measurementFields.filter(({key}) => hasMeasurement(row[key])).length;
+      return '<details class="measurement-entry"' + (index === 0 ? ' open' : '') + '><summary>' + date(row.date) +
+        ' <span class="muted">· ' + count + (count === 1 ? ' medida' : ' medidas') + '</span></summary>' +
+        '<dl class="measurement-entry-values">' + measurementFields.filter(({key}) => hasMeasurement(row[key]))
+          .map(({key,label,unit}) => '<div><dt>' + esc(label) + '</dt><dd>' + number(row[key]) + ' ' + unit + '</dd></div>').join('') +
+        '</dl>' + (role === 'client' ? btn('Editar registro','measure','',row.date) : '') + '</details>';
+    }).join('') || empty('Todavía no hay mediciones.')) +
+    (rows.length > measurementLimit ? btn('Ver más fechas','more-measurements') : '') + '</section>';
 }
 function evolution(c) {
-  const records = [...c.measurements].sort((a,b) => a.date.localeCompare(b.date));
-  if (!records.length) return '<section class="card">'+empty('Añade una medición para ver tu evolución.')+btn('Ver mediciones','view','',3)+'</section>';
-  const weights = records.map(m => m.weight);
-  const last = weights.at(-1);
-  const delta = Math.round((last-weights[0])*100)/100;
-  const min = Math.min(...weights)-0.2;
-  const max = Math.max(...weights)+0.2;
-  const points = weights.map((w,i) => [weights.length===1?200:18+i/(weights.length-1)*364,124-(w-min)/(max-min)*108]);
-  return '<div class="stats">'+stat('Último peso',number(last)+' kg',date(records.at(-1).date))+stat('Cambio',(delta>0?'+':'')+number(delta)+' kg','Desde la primera medición')+stat('Mediciones',records.length,'Registros guardados')+'</div>'+
-    '<section class="card"><h2>Evolución del peso</h2><svg class="chart" viewBox="0 0 400 140" role="img" aria-label="Peso registrado de '+number(weights[0])+' a '+number(last)+' kilos"><path d="M18 20H382 M18 70H382 M18 120H382" stroke="#e7e7ea"/><polyline points="'+points.map(p=>p.join(',')).join(' ')+'" fill="none" stroke="#957641" stroke-width="3"/>'+points.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="4" fill="#957641"/>').join('')+'</svg></section>';
+  const metric = measurementFields.find(item => item.key === metricKey) ||
+    measurementFields.find(({key}) => c.measurements.some(row => hasMeasurement(row[key]))) || measurementFields[0];
+  const records = measurementHistory(c.measurements, metric.key);
+  const selector = selectField('measurement-metric','Medida',measurementFields.map(item => [item.key,item.label]),metric.key);
+  if (!records.length) return '<section class="card"><div class="card-head"><h2>Progreso</h2>' + selector +
+    '</div>' + empty('Sin registros de ' + esc(metric.label.toLocaleLowerCase('es')) + '.') + btn('Ver mediciones','view','',3) + '</section>';
+  const values = records.map(row => Number(row[metric.key]));
+  const last = values.at(-1), unit = ' ' + metric.unit;
+  const delta = Math.round((last - values[0]) * 100) / 100;
+  const min = Math.min(...values), max = Math.max(...values);
+  const span = max - min;
+  const firstDay = Date.parse(records[0].date);
+  const duration = Date.parse(records.at(-1).date) - firstDay;
+  const points = values.map((value,index) => [duration ? 18 + (Date.parse(records[index].date)-firstDay)/duration*364 : 200,
+    span ? 122 - (value-min)/span*104 : 70]);
+  return '<section class="card"><div class="card-head"><h2>Progreso</h2>' + selector + '</div>' +
+    '<div class="stats">' + stat('Último registro',number(last)+unit,date(records.at(-1).date)) +
+    stat('Cambio',records.length > 1 ? (delta > 0 ? '+' : '')+number(delta)+unit : '—','Desde la primera medición') +
+    stat('Mediciones',records.length,'Fechas registradas') + '</div>' +
+    '<svg class="chart" viewBox="0 0 400 140" role="img" aria-label="' + esc(metric.label + ' de ' + number(values[0])+unit + ' a ' + number(last)+unit) +
+    '"><path d="M18 20H382 M18 70H382 M18 120H382" stroke="#e7e7ea"/><polyline points="' +
+    points.map(point => point.join(',')).join(' ') + '" fill="none" stroke="#957641" stroke-width="3"/>' +
+    points.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="3" fill="#957641"/>').join('') + '</svg>' +
+    '<div class="actions">' + btn('Ver historial de mediciones','view','',3) + '</div></section>';
 }
 function resources() {
   const library = [['video', 'Vídeos de técnica'], ['nutrition', 'Materiales de alimentación']].map(([type, label]) => {
@@ -1300,10 +1332,20 @@ document.addEventListener('click', async event => {
       if (role === 'client' && c.week.status === 'active' && exercise?.restSeconds) toggleRest(exercise);
       break;
     }
+    case 'more-measurements':
+      measurementLimit += 12;
+      render();
+      break;
     case 'measure': {
-      const today = new Date();
-      const dateValue = new Date(today.getTime()-today.getTimezoneOffset()*60000).toISOString().slice(0,10);
-      dialog('Nueva medición',field('date','Fecha','required type="date" max="'+dateValue+'"',dateValue)+field('weight','Peso (kg)','required type="number" min="1" max="999" step="any"')+field('waist','Cintura (cm)','type="number" min="1" max="400" step="any"'),'measure');
+      if (role !== 'client' || !c) break;
+      const previous = c.measurements.find(item => item.date === value);
+      const today = dateKey(new Date());
+      dialog(previous ? 'Editar medición' : 'Nueva medición',
+        field('date','Fecha',previous ? 'type="date" readonly' : 'required type="date" max="' + today + '"',previous?.date || today) +
+        '<p class="full muted">Puedes dejar en blanco las medidas que no hayas tomado.</p>' +
+        measurementFields.map(({key,label,unit,max}) =>
+          field(key,label + ' (' + unit + ')','type="number" min="0.1" max="' + max + '" step="any" inputmode="decimal"',previous?.[key])).join(''),
+        'measure','Guardar medición',previous?.date);
       break;
     }
     case 'archive':
@@ -1392,6 +1434,11 @@ document.addEventListener('input', async event => {
 document.addEventListener('change', event => {
   const field = event.target;
   if (field.form?.dataset.form) dirtyForms.add(field.form);
+  if (field.name === 'measurement-metric') {
+    metricKey = field.value;
+    render();
+    document.querySelector('[name="measurement-metric"]')?.focus({ preventScroll: true });
+  }
   if (field.name === 'catalog-group') {
     catalogGroup = field.value;
     render();
@@ -1654,8 +1701,14 @@ document.addEventListener('submit', async event => {
         break;
       }
       case 'measure': {
-        const entry = {date:values.date,weight:Number(values.weight),waist:values.waist ? Number(values.waist) : ''};
-        c.measurements = c.measurements.filter(m => m.date !== entry.date).concat(entry);
+        if (role !== 'client' || !c) throw Error('Solo el cliente puede registrar sus medidas.');
+        const when = form.dataset.id || values.date;
+        const recorded = Object.fromEntries(measurementFields.filter(({key}) => values[key] !== '')
+          .map(({key}) => [key,Number(values[key])]));
+        if (!Object.keys(recorded).length) throw Error('Introduce al menos una medida.');
+        const previous = c.measurements.find(item => item.date === when);
+        const entry = { ...(form.dataset.id ? {} : previous), date: when, ...recorded };
+        c.measurements = c.measurements.filter(item => item.date !== when).concat(entry);
         break;
       }
       case 'nutrition': c.nutrition = values.nutrition; break;

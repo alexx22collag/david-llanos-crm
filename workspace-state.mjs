@@ -1,6 +1,6 @@
 import { addBillingDays, billingToday, canRequestPlanChange, validBillingDate } from './dist/membership.js';
 import { reviewForClient, weeklyReview } from './dist/agenda.js';
-import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises, weekComplete, sealManualWeek, completedDays } from './dist/model.js';
+import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises, weekComplete, sealManualWeek, completedDays, measurementFields, hasMeasurement } from './dist/model.js';
 import { applyStateChanges } from './dist/state-changes.js';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeEmail, randomToken } from './auth.mjs';
@@ -33,11 +33,13 @@ export function clientChange(current, incoming, now = new Date()) {
   }
   if (!isDeepStrictEqual(profile, nextProfile) || !Array.isArray(measurements) ||
       measurements.length > 4_000 || new Set(measurements.map(item => item?.date)).size !== measurements.length) invalid();
+  const known = new Set(['date', ...measurementFields.map(field => field.key)]);
   for (const item of measurements) {
-    if (!item || Object.keys(item).sort().join(',') !== 'date,waist,weight' ||
+    if (!item || Object.keys(item).some(key => !known.has(key)) ||
         typeof item.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(item.date) ||
         !Number.isFinite(Date.parse(item.date)) || new Date(item.date).toISOString().slice(0, 10) !== item.date ||
-        !validNumber(item.weight, [1, 999, 0]) || !validNumber(item.waist, [1, 400, 0], true)) invalid();
+        !measurementFields.some(field => hasMeasurement(item[field.key])) ||
+        measurementFields.some(({ key, max }) => Object.hasOwn(item, key) && !validNumber(item[key], [0.1, max, 0], true))) invalid();
   }
   if (!nextWeek || typeof nextWeek !== 'object') invalid();
   if (priorWeek.status !== 'active') {

@@ -750,3 +750,17 @@
 
 .plan-change-status { border-top: 1px solid #e1e4e8; padding-top: 12px; margin-block: 14px; }
 .dashboard-hero .hero-intro h1 { overflow-wrap: anywhere; }
+
+.measurement-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; }
+.measurement-item { display: grid; gap: 5px; align-content: start; padding: 14px; border: 1px solid #e1e4e8; border-radius: 10px; }
+.measurement-item span { color: var(--muted); font-size: .85rem; }
+.measurement-item strong { font-size: .95rem; }
+.measurement-entry { padding: 14px 0; border-top: 1px solid #e1e4e8; }
+.measurement-entry summary { cursor: pointer; font-weight: 700; }
+.measurement-entry-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 8px; margin-block: 12px; }
+.measurement-entry-values dt { color: var(--muted); font-size: .85rem; }
+.measurement-entry-values dd { margin: 3px 0 0; font-weight: 600; }
+@media (max-width: 380px) {
+  .measurement-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .measurement-item { padding: 10px; overflow-wrap: anywhere; }
+}

@@ -1,3 +1,18 @@
+export const measurementFields = [
+  { key: 'weight', label: 'Peso', unit: 'kg', max: 999 },
+  ...[
+    ['waist', 'Cintura'], ['back', 'Espalda'], ['chest', 'Pecho'], ['rightBiceps', 'Bíceps derecho'],
+    ['leftBiceps', 'Bíceps izquierdo'], ['rightThigh', 'Muslo derecho'], ['leftThigh', 'Muslo izquierdo'],
+    ['hips', 'Cadera'], ['rightCalf', 'Gemelo derecho'], ['leftCalf', 'Gemelo izquierdo']
+  ].map(([key,label]) => ({ key, label, unit: 'cm', max: 400 }))
+];
+
+export const hasMeasurement = value => value !== '' && value != null && Number.isFinite(Number(value));
+
+export function measurementHistory(measurements, key) {
+  return measurements.filter(row => hasMeasurement(row[key])).sort((a,b) => a.date.localeCompare(b.date));
+}
+
 export const muscleGroups = ['Pecho', 'Espalda', 'Hombros', 'Brazos', 'Piernas y glúteos', 'Core', 'Movilidad'];
 export const starterExercises = [
   ['Pecho', ['Press de banca', 'Press inclinado', 'Aperturas en polea']],
