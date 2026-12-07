@@ -165,7 +165,7 @@ export function authApi(config, store, { exchange = exchangeGoogleCode, sendLogi
     }
     if (req.method === 'POST' && pathname === '/api/auth/password/change') {
       const me = await store.read(token);
-      if (me?.user?.role !== 'client') return json(res, 401, { error: 'Tu acceso ya no está disponible. Vuelve a iniciar sesión.' });
+      if (!me?.user || (me.user.role !== 'client' && !config.adminPassword)) return json(res, 401, { error: 'Tu acceso ya no está disponible. Vuelve a iniciar sesión.' });
       if (!req.headers['content-type']?.startsWith('application/json')) return json(res, 415, { error: 'Formato no permitido.' });
       let body;
       try { body = await jsonBody(req, 4096); } catch { return json(res, 400, { error: 'Solicitud no válida.' }); }
@@ -174,7 +174,8 @@ export function authApi(config, store, { exchange = exchangeGoogleCode, sendLogi
       if (problem) return json(res, 400, { error: problem });
       const row = await store.credential(me.user.email);
       if (!row) return json(res, 401, { error: 'Tu acceso ya no está disponible. Vuelve a iniciar sesión.' });
-      if (!me.passwordChange && !(await verifyPassword(typeof body?.current === 'string' ? body.current : '', row.hash))) {
+      const current = typeof body?.current === 'string' ? body.current : '';
+      if (!me.passwordChange && (!current || current.length > 128 || !(await verifyPassword(current, row.hash)))) {
         return json(res, 400, { error: 'La contraseña actual no es correcta.' });
       }
       if (await verifyPassword(next, row.hash)) return json(res, 400, { error: 'Elige una contraseña distinta de la actual.' });

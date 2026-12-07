@@ -36,7 +36,7 @@ El Worker sirve la PWA de `dist/`, usa D1 para el estado y las cuentas, y R2 par
 - Aplicar las migraciones a D1 remoto antes de activar la versión del Worker. Si el proyecto ya está conectado a GitHub, comprobar la rama de producción y la configuración de despliegue automático antes de subir cambios.
 - Repetir las pruebas de acceso, revocación y vídeo en el Worker alojado con datos ficticios. Medir el tiempo de CPU de los flujos de contraseña con el plan del Worker elegido.
 
-El cambio de contraseña del administrador se gestiona sustituyendo el hash secreto del Worker. Esto invalida las sesiones de administrador anteriores. La primera prueba comienza con una D1 vacía. La importación de Excel requiere revisar primero un fichero de muestra.
+El administrador puede cambiar la contraseña desde su menú de cuenta, confirmando la actual. D1 guarda el nuevo hash y las otras sesiones se cierran. El secreto del Worker sirve para el acceso inicial hasta el primer cambio. La primera prueba comienza con una D1 vacía. La importación de Excel requiere revisar primero un fichero de muestra.
 
 ## Preview conectado a Cloudflare
 

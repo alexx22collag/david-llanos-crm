@@ -13,8 +13,8 @@ export function d1Store(db, adminEmail, adminHash) {
   }
   async function credential(email) {
     email = normalizeEmail(email);
-    if (email === adminEmail) return { email, client_id: '', hash: adminHash, must_change: 0, expires: 0 };
-    return query('SELECT * FROM credentials WHERE email=?', email).first();
+    const saved = await query('SELECT * FROM credentials WHERE email=?', email).first();
+    return saved || (email === adminEmail ? { email, client_id: '', hash: adminHash, must_change: 0, expires: 0 } : null);
   }
   async function sessionFor(token) {
     if (!token) return null;
@@ -36,7 +36,8 @@ export function d1Store(db, adminEmail, adminHash) {
       const session = await query(
         `SELECT 1 FROM sessions s CROSS JOIN workspace w
           WHERE s.key=? AND s.expires>? AND w.revision=?
-            AND s.email=? AND s.client_id='' AND s.hash=?`,
+            AND s.email=? AND s.client_id=''
+            AND s.hash=COALESCE((SELECT hash FROM credentials WHERE email=s.email AND client_id=''), ?)`,
         tokenHash(token), now, Number(revision), adminEmail, adminHash
       ).first();
       return Boolean(session);
@@ -94,15 +95,25 @@ export function d1Store(db, adminEmail, adminHash) {
     },
     async changePassword(token, hash, verifiedHash) {
       const session = await sessionFor(token);
-      if (session?.access.role !== 'client' || session.credentialHash !== verifiedHash) return false;
-      const [updated] = await db.batch([
-        query(`UPDATE credentials SET hash=?, must_change=0, expires=0
+      if (!session || session.credentialHash !== verifiedHash) return false;
+      const email = session.access.email;
+      const now = Date.now();
+      const change = session.access.role === 'coach' ? query(
+        `INSERT INTO credentials (email, client_id, hash, must_change, expires)
+          SELECT ?, '', ?, 0, 0 FROM sessions WHERE key=? AND expires>? AND hash=?
+          ON CONFLICT(email) DO UPDATE SET hash=excluded.hash WHERE credentials.hash=? AND credentials.client_id=''`,
+        email, hash, session.key, now, verifiedHash, verifiedHash
+      ) : query(`UPDATE credentials SET hash=?, must_change=0, expires=0
           WHERE email=? AND client_id=? AND hash=? AND EXISTS
           (SELECT 1 FROM sessions WHERE key=? AND expires>?)`,
-          hash, session.access.email, session.access.clientId, verifiedHash, session.key, Date.now()),
+          hash, email, session.access.clientId, verifiedHash, session.key, now);
+      const [updated] = await db.batch([
+        change,
         query(`UPDATE sessions SET hash=? WHERE key=? AND EXISTS
           (SELECT 1 FROM credentials WHERE email=? AND hash=?)`,
-          hash, session.key, session.access.email, hash)
+          hash, session.key, email, hash),
+        query('DELETE FROM sessions WHERE email=? AND key<>? AND EXISTS (SELECT 1 FROM credentials WHERE email=? AND hash=?)',
+          email, session.key, email, hash)
       ]);
       return updated.meta.changes === 1;
     },
@@ -129,7 +140,7 @@ export function d1Store(db, adminEmail, adminHash) {
           'DELETE FROM sessions WHERE ' + guard + ' AND email IN (SELECT value FROM json_each(?))',
           expectedRevision, JSON.stringify(suspended)
         ));
-        statements.push(query(`DELETE FROM credentials WHERE ${guard} AND NOT EXISTS (
+        statements.push(query(`DELETE FROM credentials WHERE client_id<>'' AND ${guard} AND NOT EXISTS (
           SELECT 1 FROM json_each(?) AS client WHERE json_extract(client.value, '$.id')=credentials.client_id
           AND json_extract(client.value, '$.email')=credentials.email)`,
           expectedRevision, JSON.stringify(next.clients.filter(client => client.accessEnabled).map(({ id, email }) => ({ id, email })))));

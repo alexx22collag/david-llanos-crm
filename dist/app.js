@@ -576,8 +576,11 @@ function render() {
     : sections.map(navButton).join('') + navButton('Mi plan', '6', view === '6');
   const breadcrumb = isManagement ? coachPages[view] : isProfile ? esc(c.name) :
     (inClient ? esc(c.name) + ' / ' : '') + (sections[index] || 'Mi plan');
-  const account = session ? ('<div class="notice-center" data-notice-center>' + noticeCenter() + '</div>') + '<span class="account-role">' + (role === 'coach' ? 'Administrador' : 'Cliente') + '</span>' +
-    btn('Salir', 'sign-out') : '<select aria-label="Vista de demostración" id="role"><option value="coach" '+(role==='coach'?'selected':'')+'>Vista entrenador</option><option value="client" '+(role==='client'?'selected':'')+'>Vista cliente</option></select>';
+  const account = session ? '<div class="notice-center" data-notice-center>' + noticeCenter() + '</div>' +
+    '<details class="account-menu"><summary>' + (role === 'coach' ? 'Administrador' : 'Cliente') +
+    '<span aria-hidden="true">⌄</span></summary><div class="account-menu-items">' +
+    (authMode === 'cloudflare' || role === 'client' ? btn('Cambiar contraseña','change-password') : '') +
+    btn('Salir', 'sign-out') + '</div></details>' : '<select aria-label="Vista de demostración" id="role"><option value="coach" '+(role==='coach'?'selected':'')+'>Vista entrenador</option><option value="client" '+(role==='client'?'selected':'')+'>Vista cliente</option></select>';
   app.innerHTML = '<div class="shell' + (role === 'coach' ? ' dashboard-shell' : '') + '"><aside class="sidebar"><div class="brand">' + brandLockup + '</div><div class="mobile-brand">' + brandLockup + '</div>'+
     '<p class="nav-label">SEGUIMIENTO</p><nav class="nav" aria-label="Secciones">'+navigation+'</nav><div class="sidebar-foot"><strong>David Llanos · Coaching</strong><small>'+
     (session ? esc(session.email) : 'Demo · Datos de este navegador')+'</small></div></aside>'+
@@ -830,6 +833,12 @@ document.addEventListener('toggle', event => {
 }, true);
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
+  const popup = app.querySelector('.notice-menu[open], .account-menu[open]');
+  if (popup) {
+    popup.open = false;
+    popup.querySelector('summary').focus();
+    return;
+  }
   const group = event.target.closest?.('.nav-group[open]');
   if (group) {
     group.open = false;
@@ -837,6 +846,9 @@ document.addEventListener('keydown', event => {
   }
 });
 document.addEventListener('click', async event => {
+  for (const popup of app.querySelectorAll('.notice-menu[open], .account-menu[open]')) {
+    if (!popup.contains(event.target)) popup.open = false;
+  }
   if (compactSidebar() && !event.target.closest('.nav-group')) {
     const group = app.querySelector('.nav-group[open]');
     if (group) group.open = false;
@@ -855,6 +867,14 @@ document.addEventListener('click', async event => {
     case 'login-options':
       emailLoginToken = '';
       showLogin();
+      break;
+    case 'change-password':
+      if (session) dialog('Cambiar contraseña',
+        '<div class="full"><label>Contraseña actual<input name="current" type="password" required maxlength="128" autocomplete="current-password"></label></div>' +
+        '<div class="full"><label>Nueva contraseña<input name="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label></div>' +
+        '<div class="full"><label>Repite la contraseña<input name="repeat" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label></div>' +
+        '<p class="full access-feedback" role="status"></p>',
+        'password-change','Guardar contraseña');
       break;
     case 'sign-out':
       try {
@@ -1617,7 +1637,8 @@ async function refreshLive() {
     if (!result.user || result.passwordChange) { location.reload(); return; }
     if (!result.data) return;
     const active = document.activeElement;
-    if (modal.open || active?.matches('input, textarea, select, [contenteditable="true"]') ||
+    if (modal.open || app.querySelector('.account-menu[open], .nav-group[open]') && compactSidebar() ||
+        active?.matches('input, textarea, select, [contenteditable="true"]') ||
         [...app.querySelectorAll('form[data-form]')].some(form => dirtyForms.has(form))) {
       if (role === 'client') { liveAgenda = result.data.agenda; refreshNotices(); }
       return;
@@ -1672,7 +1693,7 @@ function showPasswordChange() {
 }
 
 async function submitPasswordForm(form) {
-  const button = form.querySelector('button');
+  const button = form.querySelector('button[type="submit"], button:not([type])');
   const feedback = form.querySelector('[role="status"]');
   if (button.disabled) return;
   const values = Object.fromEntries(new FormData(form));
@@ -1685,10 +1706,15 @@ async function submitPasswordForm(form) {
   try {
     const response = await fetch(changing ? '/api/auth/password/change' : '/api/auth/password', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify(changing ? { password: values.password } : { email: values.email, password: values.password })
+      body: JSON.stringify(changing ? { current: values.current, password: values.password } : { email: values.email, password: values.password })
     });
     const result = await response.json();
     if (!response.ok) throw Error(result.error);
+    if (changing && modal.contains(form)) {
+      modal.close();
+      notify('Contraseña actualizada.');
+      return;
+    }
     location.reload();
   } catch (error) {
     feedback.textContent = error.message || 'No se pudo completar el acceso. Vuelve a intentarlo.';
