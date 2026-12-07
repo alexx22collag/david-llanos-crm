@@ -30,7 +30,7 @@ export const starterExercises = [
 export const sections = ['Entrenamiento','Alimentación','Mi evolución','Mediciones','Revisión semanal'];
 export const uid = () => globalThis.crypto.randomUUID();
 export const maxSets = 30;
-const blankSet = () => ({ weight: '', reps: '', rpe: '', rir: '', done: false });
+const blankSet = () => ({ weight: '', reps: '', rir: '', done: false });
 const blankSets = count => Array.from({ length: count }, blankSet);
 export const hasSetLog = set => set.done || [set.weight, set.reps, set.rpe, set.rir].some(value => value != null && value !== '');
 export const canAssignTemplate = client => client?.week.status === 'active' &&
@@ -107,7 +107,7 @@ export function previousExercise(history, exercise) {
 export function freshWeek(number = 48, exercises = []) {
   return {
     number, status: 'active', feedback: '',
-    wellbeing: { energy: 7, sleep: 7, adherence: 85, notes: '' }, exercises
+    wellbeing: { energy: 7, sleep: 7, adherence: 0, notes: '' }, exercises
   };
 }
 
@@ -141,7 +141,7 @@ export function seed() {
   ];
   lucia.nutrition = 'Prioriza una fuente de proteína en cada comida, verduras variadas y una hidratación regular.';
   for (const [index, set] of carlos.week.exercises[0].sets.entries()) {
-    Object.assign(set, { weight: '60', reps: String(10 - index), rpe: String(7 + index * 0.5), rir: String(3 - index), done: true });
+    Object.assign(set, { weight: '60', reps: String(10 - index), rir: String(3 - index), done: true });
   }
   carlos.week.wellbeing.notes = 'Completé la primera sesión. Me gustaría revisar la técnica antes de subir la carga.';
   submitWeek(carlos);
@@ -157,6 +157,26 @@ export function seed() {
   );
   return { version: 1, clients, agenda };
 }
+export function seriesRecorded(set) {
+  function numberIn(value, min, max, integer = false) {
+    if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+(\.\d+)?$/.test(value))) return false;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= min && number <= max && (!integer || Number.isInteger(number));
+  }
+  return numberIn(set.weight, 0, 999) && numberIn(set.reps, 1, 999, true) && numberIn(set.rir, 0, 20, true);
+}
+
+export function routineProgress(week) {
+  let total = 0;
+  let done = 0;
+  for (const exercise of week.exercises) {
+    const skipped = new Set(week.skippedAtClose?.[exercise.id] || []);
+    total += exercise.sets.length;
+    done += exercise.sets.filter((set, index) => set.done && !skipped.has(index)).length;
+  }
+  return { done, total, percent: total ? Math.round(done / total * 100) : 0 };
+}
+
 export function exercisesComplete(exercises) {
   return exercises.length > 0 && exercises.every(exercise =>
     exercise.sets.length > 0 && exercise.sets.every(set => set.done === true));
@@ -193,6 +213,7 @@ export function submitWeek(client, mode = 'manual') {
   client.week.status = 'submitted';
   client.week.submittedAt = new Date().toISOString();
   client.week.submissionMode = mode;
+  client.week.wellbeing.adherence = routineProgress(client.week).percent;
 }
 export function returnWeek(client, note) {
   if (client.week.status !== 'submitted') throw Error('Solo puedes devolver una semana enviada.');
@@ -212,17 +233,16 @@ export function rmSettings(input) {
   const maxReps = Number(input?.maxReps);
   return {
     formula: Object.hasOwn(rmFormulas, input?.formula) ? input.formula : 'epley',
-    includeRir: input?.includeRir !== false,
     maxReps: Number.isInteger(maxReps) && maxReps >= 1 && maxReps <= 12 ? maxReps : 12
   };
 }
 
 export function estimatedRM(set, input) {
-  const { formula, includeRir, maxReps } = rmSettings(input);
+  const { formula, maxReps } = rmSettings(input);
   const kg = Number(set.weight);
   const reps = Number(set.reps);
-  if (includeRir && (set.rir === '' || set.rir == null)) return null;
-  const rir = includeRir ? Number(set.rir) : 0;
+  if (!seriesRecorded(set)) return null;
+  const rir = Number(set.rir);
   const estimatedRepsToFailure = reps + rir;
   if (!(kg > 0) || !Number.isInteger(reps) || reps < 1 ||
       !Number.isInteger(rir) || rir < 0 || estimatedRepsToFailure > maxReps) return null;

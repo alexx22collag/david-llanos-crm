@@ -1,12 +1,12 @@
 import { addBillingDays, billingToday, canRequestPlanChange, validBillingDate } from './dist/membership.js';
 import { reviewForClient, weeklyReview } from './dist/agenda.js';
-import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises, weekComplete, sealManualWeek, completedDays, measurementFields, hasMeasurement } from './dist/model.js';
+import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises, weekComplete, sealManualWeek, completedDays, measurementFields, hasMeasurement, seriesRecorded, routineProgress } from './dist/model.js';
 import { applyStateChanges } from './dist/state-changes.js';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeEmail, randomToken } from './auth.mjs';
 
 export const blankData = { version: 1, clients: [], agenda: [], resources: [] };
-const editableSetFields = { weight: [0, 999, 0], reps: [0, 999, 1], rpe: [1, 10, 0.5], rir: [0, 20, 1] };
+const editableSetFields = { weight: [0, 999, 0], reps: [0, 999, 1], rir: [0, 20, 1] };
 
 export function clientProjection(client) {
   const { coachNotes, accessEnabled, googleSubject, ...visible } = client;
@@ -57,7 +57,7 @@ export function clientChange(current, incoming, now = new Date()) {
       !validNumber(wellbeing.energy, [1, 10, 1]) || !validNumber(wellbeing.sleep, [0, 24, 0.5]) ||
       !validNumber(wellbeing.adherence, [0, 100, 1]) || typeof wellbeing.notes !== 'string' || wellbeing.notes.length > 1500)) invalid();
   const lockedDays = completedDays(priorWeek);
-  exercises.forEach((exercise, index) => {
+  const savedExercises = exercises.map((exercise, index) => {
     if (!exercise) invalid();
     if (lockedDays.has(priorExercises[index].day) && !isDeepStrictEqual(priorExercises[index], exercise)) {
       throw Error('Este día ya está completado y sus registros son de solo lectura.');
@@ -66,15 +66,24 @@ export function clientChange(current, incoming, now = new Date()) {
     const { comment: previousComment, sets: previousSets, ...previousDetails } = priorExercises[index];
     if (!isDeepStrictEqual(details, previousDetails) || typeof comment !== 'string' || comment.length > 600 ||
         !Array.isArray(sets) || sets.length !== previousSets.length) invalid();
-    for (const set of sets) {
-      if (!set || Object.keys(set).sort().join(',') !== 'done,reps,rir,rpe,weight' || typeof set.done !== 'boolean' ||
+    const savedSets = sets.map((set, setIndex) => {
+      const previous = previousSets[setIndex];
+      if (!set || Object.keys(set).some(key => key !== 'done' && key !== 'rpe' && !Object.hasOwn(editableSetFields, key)) ||
+          typeof set.done !== 'boolean' ||
           Object.entries(editableSetFields).some(([field, range]) => !validNumber(set[field], range, true))) invalid();
-    }
+      const tracked = { weight: set.weight, reps: set.reps, rir: set.rir };
+      const changed = Object.keys(tracked).some(key => tracked[key] !== previous[key]);
+      return { ...tracked, ...(Object.hasOwn(previous, 'rpe') ? { rpe: previous.rpe } : {}),
+        done: changed ? seriesRecorded(tracked) : previous.done };
+    });
+    return { ...exercise, sets: savedSets };
   });
-  const week = { ...priorWeek, status, exercises, wellbeing };
+  const week = { ...priorWeek, status, exercises: savedExercises, wellbeing };
   if (status === 'submitted') {
     if (submissionMode != null && !['manual', 'automatic'].includes(submissionMode)) invalid();
-    if (submissionMode === 'automatic' && (!weekComplete(nextWeek) || !isDeepStrictEqual(wellbeing, priorWellbeing))) invalid();
+    if (submissionMode === 'automatic' && (!weekComplete(week) || ['energy','sleep','notes'].some(key =>
+      !isDeepStrictEqual(wellbeing[key], priorWellbeing[key])))) invalid();
+    week.wellbeing = { ...wellbeing, adherence: routineProgress(week).percent };
     week.submittedAt = now.toISOString();
     if (submissionMode) week.submissionMode = submissionMode;
   }

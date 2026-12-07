@@ -35,7 +35,7 @@ export function demoContent() {
   function log(client, index) {
     client.week.exercises.forEach((exercise, position) => {
       exercise.sets.forEach((set, series) => {
-        Object.assign(set, { weight: exercise.target, reps: String(10 - series), rir: String(3 - series), rpe: String(7 + series), done: true });
+        Object.assign(set, { weight: exercise.target, reps: String(10 - series), rir: String(3 - series), done: true });
       });
       if (position === 0) exercise.comment = 'Registro ficticio de técnica y esfuerzo.';
     });

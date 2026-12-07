@@ -678,8 +678,9 @@
 @media (max-width: 700px) {
   .content .grid { grid-template-columns: minmax(0, 1fr); }
   .content .grid > * { min-width: 0; }
-  .sets-table .set-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .sets-table .set-row > td:nth-last-child(-n+2) { grid-row: 3; grid-column: span 2; }
+  .sets-table .set-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sets-table .set-row > td:nth-last-child(-n+2) { grid-row: 3; }
+  .sets-table .set-row > td:nth-last-child(2) { grid-column: span 2; }
   .sets-table .set-row > td, .sets-table td .set-cell-label { white-space: normal; }
 }
 

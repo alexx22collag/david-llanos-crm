@@ -27,7 +27,7 @@ test('archivar conserva los registros y abre la próxima semana con la misma rut
   assert.equal(next.target, first.target);
   assert.equal(next.targetReps, first.targetReps);
   assert.equal(next.comment, '');
-  assert.deepEqual(next.sets[0], { weight:'', reps:'', rpe:'', rir:'', done:false });
+  assert.deepEqual(next.sets[0], { weight:'', reps:'', rir:'', done:false });
   assert.deepEqual(previousExercise(client.history, next), { exercise: first, week: weekNumber });
   assert.notEqual(next.id, first.id);
   assert.equal(other.history.length, 0);
@@ -46,7 +46,7 @@ test('la migración conserva los registros antiguos sin asignar sus pesos a seri
   assert.equal(exercise.targetReps, '8–10');
   assert.equal(exercise.restSeconds, 120);
   assert.equal(exercise.comment, old.comment);
-  assert.deepEqual(exercise.sets[0], { weight:'', reps:'', rpe:'', rir:'', done:false });
+  assert.deepEqual(exercise.sets[0], { weight:'', reps:'', rir:'', done:false });
   assert.deepEqual(previousExercise(client.history, exercise).exercise.legacy, {weight:'62.5', reps:'10 / 9', done:true});
 });
 

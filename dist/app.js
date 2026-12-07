@@ -3,7 +3,7 @@ import { stateChanges } from './state-changes.js';
 import { demoContent, demoMemberships, templatePlans } from './demo-content.js';
 import {
   sections, uid, freshWeek, seed, submitWeek, returnWeek, archiveWeek,
-  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate, weekComplete, sealManualWeek, completedDays, measurementFields, hasMeasurement, measurementHistory
+  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate, weekComplete, sealManualWeek, completedDays, measurementFields, hasMeasurement, measurementHistory, seriesRecorded, routineProgress
 } from './model.js';
 import { dateKey, localDate, monthDays, shiftMonth, eventTypes, webLink, eventCalendar, eventMessage, postponeReview, reviewForClient, reviewAgenda, weeklyReview } from './agenda.js';
 import { dashboard, clientDirectory, directoryRows, reviewInbox, clientProfile, appointmentStatus } from './coach.js';
@@ -219,9 +219,8 @@ function selectField(name, label, options, selected = '') {
   ).join('') + '</select></label>';
 }
 function weeklyProgress(week) {
-  const sets = week.exercises.flatMap(exercise => exercise.sets);
-  const done = sets.filter(set => set.done).length - Object.values(week.skippedAtClose || {}).reduce((sum, items) => sum + items.length, 0);
-  return { done, total: sets.length, text: done + ' de ' + sets.length + ' series hechas', percent: sets.length ? Math.round(done / sets.length * 100) : 0 };
+  const { done, total, percent } = routineProgress(week);
+  return { text: done + ' de ' + total + ' series hechas', percent };
 }
 
 function legacyLog(log) {
@@ -237,7 +236,6 @@ function legacyLog(log) {
 const setFields = [
   { name: 'weight', heading: 'Peso (kg)', label: 'Peso en kg', min: 0, max: 999, step: 'any', mode: 'decimal' },
   { name: 'reps', heading: 'Reps', label: 'Repeticiones', min: 0, max: 999, step: 1, mode: 'numeric' },
-  { name: 'rpe', heading: 'RPE', label: 'RPE', min: 1, max: 10, step: 0.5, mode: 'decimal' },
   { name: 'rir', heading: 'RIR', label: 'RIR', min: 0, max: 20, step: 1, mode: 'numeric' }
 ];
 
@@ -252,7 +250,6 @@ function setTable(e, editable, previous) {
     const reference = prior && hasSetLog(prior) ? [
       prior.weight !== '' && number(prior.weight) + ' kg',
       prior.reps !== '' && number(prior.reps) + ' rep.',
-      prior.rpe !== '' && 'RPE ' + number(prior.rpe),
       prior.rir !== '' && 'RIR ' + number(prior.rir)
     ].filter(Boolean).join(' · ') : '';
     const rowHeader = '<th scope="row" role="rowheader"><span class="set-cell-label" aria-hidden="true">Serie </span>' + n + '</th>';
@@ -266,13 +263,11 @@ function setTable(e, editable, previous) {
       return cell(heading, value);
     }).join('');
     const skipped = e.skippedAtClose?.includes(index);
-    const done = editable
-      ? '<label class="set-check"><input type="checkbox" aria-label="Marcar serie ' + n + ' de ' + esc(e.name) + ' como hecha"' + attrs +
-        ' data-field="done" ' + (set.done ? 'checked' : '') + '></label>'
-      : (skipped ? '<span class="muted">Sin completar</span>' : set.done ? '<span class="set-done">Sí</span>' : '—');
+    const marker = skipped ? 'Sin completar' : set.done ? 'Sí' : '—';
+    const done = '<span data-set-done' + (set.done && !skipped ? ' class="set-done"' : '') + '>' + marker + '</span>';
     const rm = estimatedRM(set, data.rmSettings);
     return '<tr class="set-row" role="row">' + rowHeader + values + cell('1RM est.', '<span data-estimated-rm>' + (rm == null ? '—' : number(rm) + ' kg') + '</span>') + cell('Hecha', done) + '</tr>' +
-      (reference ? '<tr class="set-reference" role="row"><td colspan="7" role="cell">Anterior, serie ' + n + ': ' + reference + '</td></tr>' : '');
+      (reference ? '<tr class="set-reference" role="row"><td colspan="6" role="cell">Anterior, serie ' + n + ': ' + reference + '</td></tr>' : '');
   }).join('');
   return '<table class="sets-table" role="table" aria-label="Series de ' + esc(e.name) +
     '"><thead role="rowgroup"><tr role="row">' + columns + '</tr></thead><tbody role="rowgroup">' + rows + '</tbody></table>';
@@ -321,7 +316,7 @@ function training(c) {
   const dayEditable = editable && !completed.has(selected);
   const { text, percent } = weeklyProgress(w);
   return '<div class="grid"><div><section class="card"><div class="card-head"><h2>Rutina asignada</h2>'+badge(w)+'</div>'+
-    (editable && days.length ? '<p data-save-status role="status" class="footer-note">' + (unsavedSeries.size ? 'Registros pendientes.' : '') + '</p>' + '<div data-retry-series ' + (unsavedSeries.size ? '' : 'hidden') + '>' + btn('Reintentar registros pendientes','retry-series') + '</div>' + '<p class="footer-note">RPE: esfuerzo percibido de 1 a 10. RIR: repeticiones que te quedaban. El 1RM se estima con ' + rmFormulas[rmSettings(data.rmSettings).formula] + (rmSettings(data.rmSettings).includeRir ? ' y el RIR registrado.' : ' y las repeticiones realizadas.') + '</p>' : '')+
+    (editable && days.length ? '<p data-save-status role="status" class="footer-note">' + (unsavedSeries.size ? 'Registros pendientes.' : '') + '</p>' + '<div data-retry-series ' + (unsavedSeries.size ? '' : 'hidden') + '>' + btn('Reintentar registros pendientes','retry-series') + '</div>' + '<p class="footer-note">RIR: repeticiones que te quedaban. La serie se marca al registrar peso, repeticiones y RIR. El 1RM estimado usa esos tres datos.</p>' : '')+
     (days.length ? '<div class="day-tabs" aria-label="Días de entrenamiento">'+days.map(d => '<button data-action="day" data-value="'+esc(d)+'" aria-pressed="'+(d===selected)+'" class="'+
       [d === selected ? 'active' : '', completed.has(d) ? 'day-completed' : ''].filter(Boolean).join(' ')+'">'+esc(d)+
       (completed.has(d) ? ' <span aria-label="completado">✓</span>' : '')+'</button>').join('')+'</div><div>'+
@@ -380,8 +375,7 @@ function review(c) {
     (editable ? '<form data-form="submit" class="form-grid">'+
       field('energy','Energía (1–10)','required type="number" min="1" max="10"',w.wellbeing.energy)+
       field('sleep','Horas de sueño por noche','required type="number" min="0" max="24" step="0.5"',w.wellbeing.sleep)+
-      field('adherence','Cumplimiento de la rutina (%)','required type="number" min="0" max="100" aria-describedby="adherence-help"',w.wellbeing.adherence)+
-      '<p id="adherence-help" class="full footer-note">Estima qué parte de la rutina pautada hiciste esta semana. Si completaste 3 de 4 sesiones, por ejemplo, indica 75 %.</p>'+
+      adherenceSummary(w) +
       area('notes','Notas de la semana',w.wellbeing.notes,'maxlength="1500"')+
       '<div class="full"><p class="footer-note">Esto cierra la rutina y la manda a la agenda de revisión. David verá qué series quedaron sin completar.</p><button class="btn primary">Mandar a revisar</button></div></form>' :
       readReview(w) +
@@ -391,12 +385,17 @@ function review(c) {
     (role === 'coach' && (w.status === 'submitted' || forced) ? reviewDecisions(w) : (workoutLog(w) || empty('Semana sin ejercicios.')))+'</section></div>'+
     '<aside>' + reviewSchedule(c) + '<section class="card"><h2>Historial</h2>'+(c.history.map((h,index) => '<button class="history" data-action="history" data-value="'+index+'"><strong>Semana '+h.number+'</strong><span class="muted">'+date(h.archivedAt)+'</span></button>').join('') || '<p class="muted">Las semanas archivadas aparecerán aquí.</p>')+'</section></aside></div>';
 }
+function adherenceSummary(week) {
+  const { done, total, percent } = routineProgress(week);
+  return '<p class="full record"><strong>Cumplimiento de la rutina · ' + percent + ' %</strong><br>' +
+    done + ' de ' + total + ' series completadas</p>';
+}
 function readReview(w) {
-  const {energy,sleep,adherence,notes} = w.wellbeing;
+  const {energy,sleep,notes} = w.wellbeing;
   const source = w.submissionMode === 'automatic' ? 'Semana enviada automáticamente al completar las series.' :
     w.submissionMode === 'coach' ? 'Semana cerrada por el entrenador con los registros disponibles.' : '';
-  return (source ? '<p class="muted">' + source + '</p>' : '<div class="metric-list"><div class="metric"><span>Energía</span><strong>'+number(energy)+'/10</strong></div><div class="metric"><span>Sueño</span><strong>'+number(sleep)+' h</strong></div><div class="metric"><span>Cumplimiento de la rutina</span><strong>'+number(adherence)+' %</strong></div></div>'+
-    '<p class="record"><strong>Notas del cliente</strong><br>'+esc(notes || 'Sin notas')+'</p>') +
+  return (source ? '<p class="muted">' + source + '</p>' : '<div class="metric-list"><div class="metric"><span>Energía</span><strong>'+number(energy)+'/10</strong></div><div class="metric"><span>Sueño</span><strong>'+number(sleep)+' h</strong></div></div>'+
+    '<p class="record"><strong>Notas del cliente</strong><br>'+esc(notes || 'Sin notas')+'</p>') + adherenceSummary(w) +
     (w.status === 'approved' ? '<p class="record"><strong>Comentario del entrenador</strong><br>'+esc(w.feedback || 'Sin comentario')+'</p>' : '');
 }
 function nutrition(c) {
@@ -463,7 +462,7 @@ function resources() {
         (role === 'coach' ? btn('Editar', 'edit-resource', '', item.id) : '') + '</div></article>').join('') ||
         '<p class="muted">Aún no hay recursos en esta sección.</p>') + '</section>';
   }).join('');
-  return library + '<section class="card"><h2>Primeros pasos</h2><details class="resource"><summary>Registrar un entrenamiento</summary><p>Elige tu día, anota el peso, las repeticiones, el RPE y el RIR de cada serie y márcala como hecha. Usa Iniciar descanso para contar el tiempo pautado.</p></details><details class="resource"><summary>Enviar la revisión semanal</summary><p>Completa tu revisión y pulsa Enviar semana. Tu entrenador podrá comentarla, aprobarla y guardarla en tu historial.</p></details><details class="resource"><summary>Añadir la app al iPhone</summary><p>Abre la app en Safari. Pulsa Compartir y después Añadir a pantalla de inicio.</p></details></section>';
+  return library + '<section class="card"><h2>Primeros pasos</h2><details class="resource"><summary>Registrar un entrenamiento</summary><p>Elige tu día, anota el peso, las repeticiones, el RIR de cada serie. Se marcará como hecha automáticamente. Usa Iniciar descanso para contar el tiempo pautado.</p></details><details class="resource"><summary>Enviar la revisión semanal</summary><p>Completa tu revisión y pulsa Enviar semana. Tu entrenador podrá comentarla, aprobarla y guardarla en tu historial.</p></details><details class="resource"><summary>Añadir la app al iPhone</summary><p>Abre la app en Safari. Pulsa Compartir y después Añadir a pantalla de inicio.</p></details></section>';
 }
 const captions = ['Consulta los días y los ejercicios de la rutina.','Consulta las pautas de alimentación.','Sigue los cambios a partir de las mediciones registradas.','Consulta y registra tus medidas.','Consulta lo registrado y el estado de la revisión.','Aprende a usar tu espacio de seguimiento.', ''];
 const planPrice = plan => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(plan.priceCents / 100);
@@ -561,7 +560,7 @@ function templatesPage() {
     btn('+ Nueva plantilla','new-template','primary') +
     (['demo','cloudflare'].includes(authMode) ? btn('Cargar datos ficticios','load-sample') : '')) +
     '<section class="card"><div class="card-head"><h2>Cálculo de 1RM</h2>' + btn('Configurar 1RM','rm-settings') +
-    '</div><p>' + rmFormulas[settings.formula] + ' · ' + (settings.includeRir ? 'Con RIR' : 'Solo repeticiones') +
+    '</div><p>' + rmFormulas[settings.formula] + ' · ' + 'Peso, repeticiones y RIR' +
     ' · Hasta ' + settings.maxReps + ' repeticiones en la fórmula</p></section>' +
     '<section class="card"><h2>Plantillas</h2><div class="template-grid">' + (templates.map(template =>
       '<button class="template-card" type="button" data-action="open-template" data-value="' + esc(template.id) +
@@ -1225,7 +1224,6 @@ document.addEventListener('click', async event => {
       const current = rmSettings(data.rmSettings);
       dialog('Configurar cálculo de 1RM',
         selectField('formula','Fórmula',Object.entries(rmFormulas),current.formula) +
-        selectField('includeRir','Esfuerzo',[['yes','Incluir RIR'],['no','Solo repeticiones realizadas']],current.includeRir ? 'yes' : 'no') +
         field('maxReps','Repeticiones máximas en la fórmula','required type="number" min="1" max="12"',current.maxReps) +
         '<p class="full muted">El cambio se aplica también a las estimaciones del historial.</p>', 'rm-settings');
       break;
@@ -1381,8 +1379,10 @@ async function saveSeries(key, edit) {
       else {
         const set = exercise.sets[Number(edit.set)];
         set[edit.field] = edit.value;
-        if ((edit.field === 'reps' || edit.field === 'done') && set.weight === '' &&
-            (set.reps !== '' || set.done) && edit.displayedWeight !== '') set.weight = edit.displayedWeight;
+        if (edit.field !== 'weight' && edit.value !== '' && set.weight === '' && edit.displayedWeight !== '') {
+          set.weight = edit.displayedWeight;
+        }
+        set.done = seriesRecorded(set);
       }
       if (unsavedSeries.size === 1 && !c.week.revisionNote && weekComplete(c.week)) submitWeek(c, 'automatic');
     }, edit.id, true);
@@ -1402,19 +1402,21 @@ async function saveSeries(key, edit) {
   }
   if (!saved || !edit.el.isConnected) return;
   const exercise = client()?.week.exercises.find(item => item.id === edit.exercise);
-  if (edit.field === 'done' && exercise && completedDays(client().week).has(exercise.day)) {
+  if (exercise && completedDays(client().week).has(exercise.day)) {
     const exerciseDay = exercise.day;
     render();
     [...app.querySelectorAll('[data-action="day"]')].find(item => item.dataset.value === exerciseDay)?.focus({ preventScroll: true });
     notify('Día completado.');
     return;
   }
-  const output = edit.el.closest('tr')?.querySelector('[data-estimated-rm]');
-  if (output && exercise) {
-    const rm = estimatedRM(exercise.sets[Number(edit.set)], data.rmSettings);
-    output.textContent = rm == null ? '—' : number(rm) + ' kg';
-  }
-  if (edit.field === 'done') {
+  const row = edit.el.closest('tr');
+  if (row && exercise) {
+    const set = exercise.sets[Number(edit.set)];
+    const rm = estimatedRM(set, data.rmSettings);
+    row.querySelector('[data-estimated-rm]').textContent = rm == null ? '—' : number(rm) + ' kg';
+    const done = row.querySelector('[data-set-done]');
+    done.textContent = set.done ? 'Sí' : '—';
+    done.classList.toggle('set-done', set.done);
     const { text, percent } = weeklyProgress(client().week);
     const progress = app.querySelector('.progress');
     app.querySelector('[data-series-progress]').textContent = text;
@@ -1433,7 +1435,7 @@ document.addEventListener('input', async event => {
   if (el.dataset.exercise && role === 'client' && client().week.status === 'active') {
     if (!el.validity.valid) return;
     const { field, set, exercise } = el.dataset;
-    const value = field === 'done' ? el.checked : el.value;
+    const value = el.value;
     const week = client().week.number;
     const key = JSON.stringify([clientId, week, exercise, set, field]);
     const displayedWeight = el.closest('tr')?.querySelector('[data-field="weight"]')?.value ?? '';
@@ -1543,7 +1545,7 @@ document.addEventListener('submit', async event => {
     switch (kind) {
       case 'rm-settings':
         if (role !== 'coach') throw Error('Solo el entrenador puede configurar el cálculo.');
-        next.rmSettings = rmSettings({ formula: values.formula, includeRir: values.includeRir === 'yes', maxReps: values.maxReps });
+        next.rmSettings = rmSettings({ formula: values.formula, maxReps: values.maxReps });
         break;
       case 'catalog-exercise': {
         if (role !== 'coach' || !values.name || !muscleGroups.includes(values.group)) throw Error('Indica el nombre y el grupo muscular.');
@@ -1744,7 +1746,7 @@ document.addEventListener('submit', async event => {
       }
       case 'submit':
         if (unsavedSeries.size) throw Error('Hay series pendientes. Reintenta el guardado antes de enviar la semana.');
-        c.week.wellbeing = {energy:Number(values.energy),sleep:Number(values.sleep),adherence:Number(values.adherence),notes:values.notes};
+        c.week.wellbeing = {energy:Number(values.energy),sleep:Number(values.sleep),adherence:routineProgress(c.week).percent,notes:values.notes};
         submitWeek(c);
         if (authMode === 'demo') c.week = sealManualWeek(c.week);
         break;

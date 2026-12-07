@@ -4,7 +4,7 @@ import { postponeReview, reviewAgenda, weeklyReview } from '../dist/agenda.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { demoContent } from '../dist/demo-content.js';
-import { archiveWeek, estimatedRM, finishReview, measurementHistory, submitWeek } from '../dist/model.js';
+import { archiveWeek, estimatedRM, finishReview, measurementHistory, routineProgress, submitWeek } from '../dist/model.js';
 import { applyStateChanges, stateChanges } from '../dist/state-changes.js';
 import { updateWorkspace, view } from '../workspace-state.mjs';
 
@@ -62,7 +62,8 @@ test('la tarifa asignada conserva sus condiciones y el cliente solo ve su plan',
   const projection = view({ data: saved, access: { role: 'client', clientId: saved.clients[0].id } }).data;
   assert.deepEqual(projection.plans, []);
   assert.equal(projection.clients[0].subscription.priceCents, 5000);
-  assert.equal(estimatedRM({ weight: '60', reps: '10', rir: '' }, projection.rmSettings), 80);
+  assert.equal(estimatedRM({ weight: '60', reps: '10', rir: '' }, projection.rmSettings), null);
+  assert.equal(estimatedRM({ weight: '60', reps: '8', rir: '2' }, projection.rmSettings), 80);
   assert.throws(() => updateWorkspace({ data: saved, access: { role: 'client', clientId: saved.clients[0].id } }, {
     changes: [{ path: ['clients', 0, 'subscription', 'priceCents'], value: 1 }]
   }, coach.email));
@@ -193,7 +194,7 @@ test('el envío automático exige todas las series y el cierre del entrenador ad
   const draft = incoming.clients[0];
   submitWeek(draft, 'automatic');
   assert.throws(() => updateWorkspace(session, incoming, 'coach@example.test'), /editar/);
-  for (const exercise of draft.week.exercises) for (const set of exercise.sets) set.done = true;
+  for (const exercise of draft.week.exercises) for (const set of exercise.sets) Object.assign(set, { weight:'30', reps:'10', rir:'0', done:true });
   const sent = updateWorkspace(session, incoming, 'coach@example.test').clients[2];
   assert.equal(sent.week.status, 'submitted');
   assert.equal(sent.week.submissionMode, 'automatic');
@@ -330,4 +331,22 @@ test('las medidas corporales son opcionales, se conservan por fecha y no necesit
   delete input.clients[0].measurements.at(-1).rightBiceps;
   delete input.clients[0].measurements.at(-1).leftCalf;
   assert.throws(() => updateWorkspace(session,input,'coach@example.test', new Date('2030-01-04T11:00:00Z')),/mediciones/);
+});
+
+test('peso, repeticiones y RIR marcan la serie y calculan el cumplimiento real', () => {
+  const data = { version:1, ...demoContent() };
+  const client = data.clients[2];
+  const session = { data, access:{role:'client',clientId:client.id} };
+  const path = ['clients',0,'week','exercises',0,'sets',0];
+  const changes = ['weight','reps','rir'].map((key,index) => ({path:[...path,key],value:['60','10','0'][index]}));
+  const result = updateWorkspace(session,{changes},'coach@example.test').clients[2];
+  const set = result.week.exercises[0].sets[0];
+  assert.equal(set.done,true);
+  assert.equal(estimatedRM(set),80);
+  const total = client.week.exercises.flatMap(item=>item.sets).length;
+  assert.deepEqual(routineProgress(result.week),{done:1,total,percent:Math.round(100/total)});
+  const incomplete = updateWorkspace(session,{changes:changes.slice(0,2)},'coach@example.test').clients[2];
+  assert.equal(incomplete.week.exercises[0].sets[0].done,false);
+  const forged = updateWorkspace(session,{changes:[{path:[...path,'done'],value:true}]},'coach@example.test').clients[2];
+  assert.equal(forged.week.exercises[0].sets[0].done,false);
 });
