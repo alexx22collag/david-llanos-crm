@@ -46,7 +46,7 @@ function controls(filters, selected, action, btn) {
   ).join('') + '</div>';
 }
 
-export function dashboard({ data, ui, today }) {
+export function dashboard({ data, ui, today, name = 'David' }) {
   const { btn, esc, longDate, eventItem, progress } = ui;
   const pending = data.clients.filter(client => client.week.status === 'submitted');
   const approved = data.clients.filter(client => client.week.status === 'approved');
@@ -75,7 +75,7 @@ export function dashboard({ data, ui, today }) {
   if (unset.length) actions.push('<button class="work-row" data-action="client-filter-view" data-value="unassigned"><span class="work-marker neutral" aria-hidden="true"></span>' +
     '<span><strong>Clientes sin rutina</strong><small>Prepara su primera semana</small></span><span class="badge gray">' + unset.length + '</span></button>');
   return '<section class="dashboard-hero"><div class="hero-orbit" aria-hidden="true"></div><div class="hero-intro">' +
-    '<p class="hero-date">' + esc(capitalize(longDate(today))) + '</p><h1 tabindex="-1">Inicio</h1>' +
+    '<p class="hero-date">' + esc(capitalize(longDate(today))) + '</p><h1 tabindex="-1">Bienvenido, ' + esc(name) + '</h1>' +
     '<p class="hero-description">Organiza las citas y el seguimiento de tus clientes.</p><div class="actions">' +
     btn('+ Nueva cita', 'new-event', 'hero-primary') + btn('+ Nuevo cliente', 'new-client', 'hero-secondary') + '</div></div>' +
     '<div class="hero-metrics" aria-label="Resumen de seguimiento">' + metrics.map(([label, value, hint, view]) => {

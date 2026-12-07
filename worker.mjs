@@ -117,7 +117,7 @@ export default {
       if (url.pathname === '/api/videos' || url.pathname.startsWith('/api/videos/')) {
         return await serveVideo(request, url, env, store, secure);
       }
-      const handler = authApi({ origin: url.origin, secure, googleLogin: false, mode: 'cloudflare', adminPassword: true }, store);
+      const handler = authApi({ origin: url.origin, secure, googleLogin: false, mode: 'cloudflare', adminPassword: true, adminName: env.CRM_ADMIN_NAME?.trim().slice(0, 100) }, store);
       return await serveApi(handler, request, url);
     } catch (error) {
       console.error('Error en el Worker de DLTraining', error?.name);

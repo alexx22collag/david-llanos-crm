@@ -553,7 +553,7 @@ function render() {
     3: role === 'client' ? btn('+ Nueva medición','measure','primary') : '',
   }[index] || '';
   const coachView = {
-    home: () => dashboard({ data: { ...data, agenda: coachAgenda(data) }, ui: coachUi, today: dateKey(new Date()) }),
+    home: () => dashboard({ data: { ...data, agenda: coachAgenda(data) }, ui: coachUi, today: dateKey(new Date()), name: session?.name || 'David' }),
     agenda: agendaPage,
     templates: templatesPage,
     plans: plansPage,
@@ -577,8 +577,9 @@ function render() {
   const breadcrumb = isManagement ? coachPages[view] : isProfile ? esc(c.name) :
     (inClient ? esc(c.name) + ' / ' : '') + (sections[index] || 'Mi plan');
   const account = session ? '<div class="notice-center" data-notice-center>' + noticeCenter() + '</div>' +
-    '<details class="account-menu"><summary>' + (role === 'coach' ? 'Administrador' : 'Cliente') +
-    '<span aria-hidden="true">⌄</span></summary><div class="account-menu-items">' +
+    '<details class="account-menu"><summary title="Mi cuenta" aria-label="Mi cuenta">' +
+    '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.25"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg>' +
+    '</summary><div class="account-menu-items">' +
     (authMode === 'cloudflare' || role === 'client' ? btn('Cambiar contraseña','change-password') : '') +
     btn('Salir', 'sign-out') + '</div></details>' : '<select aria-label="Vista de demostración" id="role"><option value="coach" '+(role==='coach'?'selected':'')+'>Vista entrenador</option><option value="client" '+(role==='client'?'selected':'')+'>Vista cliente</option></select>';
   app.innerHTML = '<div class="shell' + (role === 'coach' ? ' dashboard-shell' : '') + '"><aside class="sidebar"><div class="brand">' + brandLockup + '</div><div class="mobile-brand">' + brandLockup + '</div>'+

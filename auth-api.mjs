@@ -83,6 +83,7 @@ export function authApi(config, store, { exchange = exchangeGoogleCode, sendLogi
       if (opened && !opened.passwordChange && since === String(opened.revision)) {
         return res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
       }
+      if (opened?.user.role === 'coach' && config.adminName) opened.user.name = config.adminName;
       return json(res, 200, config ? { mode: config.mode || 'google', googleLogin: config.googleLogin !== false, emailLogin: Boolean(sendLogin), passwordLogin: true, ...(opened || { user: null }) } : { mode: 'demo' });
     }
     if (!config) return json(res, 404, { error: 'Google no está configurado en este servidor.' });

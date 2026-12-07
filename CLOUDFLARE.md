@@ -32,7 +32,7 @@ El Worker sirve la PWA de `dist/`, usa D1 para el estado y las cuentas, y R2 par
 ## Preparar el primer despliegue cuando se autorice
 
 - Sustituir en `wrangler.jsonc` el UUID de ejemplo por el **Database ID** de `dltraining-db`. El nombre del Worker debe coincidir con el del panel. Si el bucket existente se creó sin jurisdicción, quitar `jurisdiction` de la configuración R2.
-- En **Workers & Pages → dl-training → Settings → Variables and Secrets**, configurar `CRM_ADMIN_EMAIL` y añadir `CRM_ADMIN_PASSWORD_HASH` como **Secret**. Configurar también `CRM_ORIGIN` con el origen HTTPS exacto del Worker, sin barra final. Al cambiar al dominio definitivo, actualizar el origen.
+- En **Workers & Pages → dl-training → Settings → Variables and Secrets**, configurar `CRM_ADMIN_EMAIL` y, si queréis personalizar el saludo, `CRM_ADMIN_NAME` (por defecto, David). Añadir `CRM_ADMIN_PASSWORD_HASH` como **Secret**. Configurar también `CRM_ORIGIN` con el origen HTTPS exacto del Worker, sin barra final. Al cambiar al dominio definitivo, actualizar el origen.
 - Aplicar las migraciones a D1 remoto antes de activar la versión del Worker. Si el proyecto ya está conectado a GitHub, comprobar la rama de producción y la configuración de despliegue automático antes de subir cambios.
 - Repetir las pruebas de acceso, revocación y vídeo en el Worker alojado con datos ficticios. Medir el tiempo de CPU de los flujos de contraseña con el plan del Worker elegido.
 
