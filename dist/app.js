@@ -944,6 +944,9 @@ document.addEventListener('toggle', event => {
   if (event.target.matches?.('.nav-group') && event.target.isConnected && !compactSidebar()) {
     managementOpen = event.target.open;
   }
+  if (event.target.matches?.('.notice-menu') && event.target.isConnected) {
+    noticesOpen = event.target.open;
+  }
 }, true);
 document.addEventListener('focusout', event => {
   const article = event.target.closest('.exercise');
@@ -955,6 +958,7 @@ document.addEventListener('keydown', event => {
   const popup = app.querySelector('.notice-menu[open], .account-menu[open], .metric-picker[open]');
   if (popup) {
     popup.open = false;
+    if (popup.matches('.notice-menu')) noticesOpen = false;
     popup.querySelector('summary').focus();
     return;
   }
@@ -966,7 +970,10 @@ document.addEventListener('keydown', event => {
 });
 document.addEventListener('click', async event => {
   for (const popup of app.querySelectorAll('.notice-menu[open], .account-menu[open], .metric-picker[open]')) {
-    if (!popup.contains(event.target)) popup.open = false;
+    if (!popup.contains(event.target)) {
+      popup.open = false;
+      if (popup.matches('.notice-menu')) noticesOpen = false;
+    }
   }
   if (compactSidebar() && !event.target.closest('.nav-group')) {
     const group = app.querySelector('.nav-group[open]');
@@ -1901,7 +1908,8 @@ async function refreshLive() {
     liveAgenda = undefined;
     render();
     if (control) [...app.querySelectorAll('button[data-action]')].find(button =>
-      button.dataset.action === control.action && button.dataset.value === control.value)?.focus({ preventScroll: true });
+      button.dataset.action === control.action && button.dataset.value === control.value &&
+      button.dataset.key === control.key)?.focus({ preventScroll: true });
   } catch {
     // Conserva los datos y vuelve a comprobarlos en el siguiente intervalo.
   } finally { liveRefresh = false; }
