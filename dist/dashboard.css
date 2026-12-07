@@ -807,3 +807,70 @@
   .metric-picker { width: 100%; }
   .metric-picker-options { position: static; width: 100%; max-width: 100%; margin-top: 6px; }
 }
+
+@media (max-width: 700px) {
+  :root {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #f3f2ef;
+  }
+  h1, h2, h3, .week-banner, .mobile-brand, .stat .value { font-family: inherit; }
+  h1 { font-size: clamp(1.65rem, 5.6vw, 2rem); letter-spacing: -.035em; line-height: 1.15; }
+  h2 { font-size: 1.15rem; letter-spacing: -.02em; }
+  .shell { background: #f3f2ef; }
+  .shell .sidebar {
+    background: #232a34;
+    padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
+  }
+  .mobile-brand { min-height: 36px; letter-spacing: -.015em; }
+  .topbar { min-height: 59px; padding-block: 7px; }
+  .content { padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
+  .intro { margin-bottom: 20px; }
+  .intro p { line-height: 1.45; }
+  .card, .week-banner, .dashboard-hero, .notice-panel {
+    border-radius: 17px;
+  }
+  .card { margin-bottom: 14px; padding: 16px; }
+  .card-head { margin-bottom: 14px; }
+  .card, .dashboard-shell .glass-panel { box-shadow: 0 2px 6px #20273108; }
+  .btn, .day-tabs button, .notice-menu summary, .account-menu summary { border-radius: 12px; }
+  .btn:active, .day-tabs button:active { background-color: #eae5da; color: #242a33; }
+  input, select, textarea { border-color: #d3d5d9; border-radius: 10px; }
+  .sets-table .set-row { row-gap: 8px; }
+  .sets-table .set-row td:nth-last-child(-n+2) {
+    padding: 6px 4px;
+    background: #f3f4f6;
+    border-radius: 8px;
+  }
+  .dashboard-shell .sidebar .nav, .client-shell .sidebar .nav {
+    background: #202630f5;
+    -webkit-backdrop-filter: blur(18px) saturate(135%);
+    backdrop-filter: blur(18px) saturate(135%);
+    border-top-color: #ffffff24;
+  }
+  .client-shell .sidebar .nav { gap: 2px; }
+  .client-shell .nav .client-nav-item, .dashboard-shell .sidebar .nav > button,
+  .dashboard-shell .nav-group summary {
+    border-radius: 13px;
+    line-height: 1.15;
+  }
+  .client-shell .nav .client-nav-item.active, .dashboard-shell .sidebar .nav > button.active,
+  .dashboard-shell .nav-group-current summary {
+    background: #c8a66722;
+    color: #f4d79a;
+    box-shadow: none;
+  }
+  .client-shell .nav .client-nav-item svg { width: 22px; height: 22px; }
+  .dashboard-shell .nav-group-items { border-radius: 15px; }
+  dialog { border-radius: 20px; padding: 20px; }
+}
+@media (max-width: 700px) and (prefers-reduced-motion: reduce) {
+  .dashboard-enter .dashboard-hero, .dashboard-enter .workspace-grid { animation: none; }
+}
+
+@media (max-width: 700px) {
+  .dashboard-hero .hero-intro h1 {
+    font-size: clamp(1.7rem, 7vw, 2.1rem);
+    letter-spacing: -.04em;
+    line-height: 1.12;
+  }
+}
