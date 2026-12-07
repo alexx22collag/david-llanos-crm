@@ -333,7 +333,8 @@ function reviewDecisions(week) {
         return exercise({ ...item, skippedAtClose: week.skippedAtClose?.[item.id] }) + '<fieldset class="load-review"><legend>Carga siguiente · ' + esc(item.name) + '</legend>' +
           [['keep','Mantener'],['increase','Subir peso'],['decrease','Bajar peso']].map(([value,label]) =>
             '<label><input type="radio" name="' + name + '" value="' + value + '"' + (value === 'keep' ? ' checked' : '') + '> ' + label + '</label>').join('') +
-          field('target-' + item.id, 'Nueva carga (kg)', 'type="number" min="0" max="999" step="any" inputmode="decimal"', target) +
+          '<div data-next-load hidden>' +
+          field('target-' + item.id, 'Nueva carga (kg)', 'type="number" min="0" max="999" step="any" inputmode="decimal" disabled', target) + '</div>' +
           '</fieldset>';
       }).join('') + '</details>').join('') +
     area('feedback','Comentario del entrenador','','maxlength="1500"') +
@@ -1286,9 +1287,13 @@ document.addEventListener('change', event => {
   }
   if (event.target.id === 'video-group') { videoGroup = event.target.value; render(); document.querySelector('#video-group')?.focus(); }
   if (event.target.name?.startsWith('decision-')) {
-    const target = event.target.closest('fieldset').querySelector('input[type=number]');
-    target.required = event.target.value !== 'keep';
-    if (target.required) target.focus();
+    const container = event.target.closest('fieldset').querySelector('[data-next-load]');
+    const target = container.querySelector('input');
+    const changing = event.target.value !== 'keep';
+    container.hidden = !changing;
+    target.disabled = !changing;
+    target.required = changing;
+    if (changing) { target.focus(); target.select(); }
   }
   if (event.target.id === 'agenda-filter') {
     agendaFilter = event.target.value;
@@ -1524,7 +1529,7 @@ document.addEventListener('submit', async event => {
         completeReviewEvents(next, c);
         finishReview(c, values.feedback, new Map(c.week.exercises.map(e =>
           [e.id, { action: values['decision-' + e.id], target: values['target-' + e.id] }])),
-          { closeActive: role === 'coach' && coachCloseWeek === c.id + ':' + c.week.number && canCoachClose(data, c), archive: false });
+          { closeActive: role === 'coach' && coachCloseWeek === c.id + ':' + c.week.number && canCoachClose(data, c) });
         coachCloseWeek = '';
         break;
       case 'return-week': returnWeek(c,values.reason); break;
@@ -1538,13 +1543,13 @@ document.addEventListener('submit', async event => {
   if (modal.open) modal.close();
   clientId = nextClientId;
   if (kind === 'client') navigate('profile');
-  else if (kind === 'apply-template') navigate('0');
+  else if (kind === 'apply-template' || kind === 'approve') navigate('0');
   else {
     if (kind === 'exercise') day = values.day;
     if (kind === 'event' || kind === 'schedule-reviews') agendaDate = values.date;
     render();
   }
-  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'demo-memberships':'Tarifas de ejemplo cargadas', 'membership-action':'Suscripción actualizada', 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión guardada. La semana está lista para archivar.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
+  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'demo-memberships':'Tarifas de ejemplo cargadas', 'membership-action':'Suscripción actualizada', 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión archivada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
   if (kind === 'client' && inviting) await showInvitation(client());
 });
 
