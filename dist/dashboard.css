@@ -874,3 +874,56 @@
     line-height: 1.12;
   }
 }
+
+.training-help { margin-bottom: 12px; }
+.training-help summary { color: #665027; cursor: pointer; font-size: .83rem; font-weight: 600; }
+.training-help p { margin: 8px 0 0; }
+.training-progress-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.training-progress-heading span { font-variant-numeric: tabular-nums; color: #f0d496; font-weight: 700; }
+.intro p:empty, [data-save-status]:empty { display: none; }
+
+@media (max-width: 700px) {
+  :root { --ink: #171719; --gold: #b39355; --muted: #58585e; }
+  .shell { background: #f4f4f5; }
+  .shell .sidebar { background: #151517; }
+  .topbar, .dashboard-shell .topbar { background: #fff; border-color: #e7e7e9; }
+  .mobile-brand span { font-weight: 700; color: #fff; }
+  .shell .content .intro { margin-bottom: 15px; }
+  .client-shell .content .intro .eyebrow {
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: .88rem;
+    color: #765d2c;
+    margin-bottom: 6px;
+  }
+  .card, .dashboard-shell .glass-panel { background: #fff; border-color: #e7e7e9; }
+  .dashboard-hero, .week-banner { background: #18181b; color: #fff; }
+  .dashboard-hero .hero-date { color: #eed5a0; border-color: #b3935566; }
+  .dashboard-hero .hero-metrics { background: #ffffff10; }
+  .dashboard-shell .sidebar .nav, .client-shell .sidebar .nav {
+    background: #18181bee;
+    border-top-color: #fff2;
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+  }
+  .dashboard-shell .sidebar .nav-group-items { background: #242426; }
+  .client-shell .nav .client-nav-item.active, .dashboard-shell .sidebar .nav > button.active,
+  .dashboard-shell .nav-group-current summary {
+    color: #f5d894;
+    background: #e0b96328;
+  }
+  .client-shell .training-layout { display: flex; flex-direction: column; }
+  .client-shell .training-aside { display: contents; }
+  .client-shell .training-aside .week-banner { order: -1; margin-bottom: 12px; padding: 14px 16px; }
+  .client-shell .training-aside .week-banner h2 { font-size: 1.05rem; }
+  .client-shell .training-aside .week-banner p { margin: 4px 0 0; color: #dddde0; }
+  .client-shell .training-aside .progress { margin-top: 9px; background: #fff3; }
+  .training-main .card { padding-inline: 14px; }
+  .training-main .day-tabs { gap: 4px; background: #eeeeef; padding: 4px; border-radius: 12px; }
+  .training-main .day-tabs button { background: transparent; border-color: transparent; }
+  .training-main .day-tabs button.active { background: #fff; border-color: #e0e0e3; color: #19191b; box-shadow: 0 1px 3px #0001; }
+  .training-main .day-tabs button.day-completed { color: #285d38; background: #e6f4eb; }
+  .training-main .sets-table .set-row { padding: 10px 8px; margin-block: 4px; border: 0; border-radius: 12px; background: #f7f7f8; }
+  .training-main .sets-table input[type=number] { min-height: 46px; }
+  .training-main .sets-table .set-row td:nth-last-child(-n+2) { background: #eeeef0; }
+}

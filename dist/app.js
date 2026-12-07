@@ -315,13 +315,13 @@ function training(c) {
   const completed = role === 'client' ? completedDays(w) : new Set();
   const dayEditable = editable && !completed.has(selected);
   const { text, percent } = weeklyProgress(w);
-  return '<div class="grid"><div><section class="card"><div class="card-head"><h2>Rutina asignada</h2>'+badge(w)+'</div>'+
-    (editable && days.length ? '<p data-save-status role="status" class="footer-note">' + (unsavedSeries.size ? 'Registros pendientes.' : '') + '</p>' + '<div data-retry-series ' + (unsavedSeries.size ? '' : 'hidden') + '>' + btn('Reintentar registros pendientes','retry-series') + '</div>' + '<p class="footer-note">RIR: repeticiones que te quedaban. La serie se marca al registrar peso, repeticiones y RIR. El 1RM estimado usa esos tres datos.</p>' : '')+
+  return '<div class="grid training-layout"><div class="training-main"><section class="card"><div class="card-head"><h2>Rutina asignada</h2>'+badge(w)+'</div>'+
+    (editable && days.length ? '<p data-save-status role="status" class="footer-note">' + (unsavedSeries.size ? 'Registros pendientes.' : '') + '</p>' + '<div data-retry-series ' + (unsavedSeries.size ? '' : 'hidden') + '>' + btn('Reintentar registros pendientes','retry-series') + '</div>' + '<details class="training-help"><summary>Cómo registrar una serie</summary><p class="footer-note">Introduce peso, repeticiones y RIR (repeticiones que te quedaban). Al completar los tres, la serie se marca como hecha y se estima tu 1RM.</p></details>' : '')+
     (days.length ? '<div class="day-tabs" aria-label="Días de entrenamiento">'+days.map(d => '<button data-action="day" data-value="'+esc(d)+'" aria-pressed="'+(d===selected)+'" class="'+
       [d === selected ? 'active' : '', completed.has(d) ? 'day-completed' : ''].filter(Boolean).join(' ')+'">'+esc(d)+
       (completed.has(d) ? ' <span aria-label="completado">✓</span>' : '')+'</button>').join('')+'</div><div>'+
       w.exercises.filter(e => e.day === selected).map(e => exercise({ ...e, skippedAtClose: w.skippedAtClose?.[e.id] }, dayEditable, coachEdit, dayEditable ? previousExercise(c.history, e) : undefined, true)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
-    '<aside><div class="week-banner"><h2>Semana '+w.number+'</h2><p data-series-progress>'+text+'</p><div class="progress" role="progressbar" aria-label="Series completadas" aria-valuenow="'+percent+'"><span style="width:'+percent+'%"></span></div></div>'+
+    '<aside class="training-aside"><div class="week-banner"><div class="training-progress-heading"><h2>Semana '+w.number+'</h2><span data-progress-percent>'+percent+'%</span></div><p data-series-progress>'+text+'</p><div class="progress" role="progressbar" aria-label="Series completadas" aria-valuenow="'+percent+'"><span style="width:'+percent+'%"></span></div></div>'+
     '<section class="card"><h2>Objetivo</h2><p class="muted">'+esc(c.goal || 'Pendiente de definir')+'</p>'+btn(editable ? 'Mandar a revisar' : 'Ver revisión','view','',4)+'</section></aside></div>';
 }
 function reviewDecisions(week) {
@@ -657,7 +657,7 @@ function render() {
   }[view];
   const content = coachView ? coachView() :
     head(role === 'client' && index === 0 ? '¡Bienvenido, ' + esc(clientProfileName(c).firstName) + '!' : esc(c.name),
-      sections[index] || 'Mi plan',captions[index],action) +
+      sections[index] || 'Mi plan', role === 'client' && index === 0 ? '' : captions[index], action) +
     (index === 6 ? '<section class="card">' + subscriptionDetails(c.subscription) + planChangePanel(c) + '</section>' :
       [training, nutrition, evolution, measurements, review][index](c));
   const clientTabs = role === 'coach' && inClient
@@ -1420,6 +1420,7 @@ async function saveSeries(key, edit) {
     const { text, percent } = weeklyProgress(client().week);
     const progress = app.querySelector('.progress');
     app.querySelector('[data-series-progress]').textContent = text;
+    app.querySelector('[data-progress-percent]').textContent = percent + '%';
     progress.setAttribute('aria-valuenow', percent);
     progress.firstElementChild.style.width = percent + '%';
   }
