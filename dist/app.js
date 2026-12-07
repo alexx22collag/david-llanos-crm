@@ -620,7 +620,7 @@ function render() {
     btn('Editar perfil',role === 'coach' ? 'edit-admin-profile' : 'edit-client-profile') +
     (authMode === 'cloudflare' || role === 'client' ? btn('Cambiar contraseña','change-password') : '') +
     btn('Salir', 'sign-out') + '</div></details>' : '<select aria-label="Vista de demostración" id="role"><option value="coach" '+(role==='coach'?'selected':'')+'>Vista entrenador</option><option value="client" '+(role==='client'?'selected':'')+'>Vista cliente</option></select>';
-  app.innerHTML = '<div class="shell' + (role === 'coach' ? ' dashboard-shell' : ' client-shell') + '"><aside class="sidebar"><div class="brand">' + brandLockup + '</div><div class="mobile-brand">' + brandLockup + '</div>'+
+  app.innerHTML = '<div class="shell' + (role === 'coach' ? ' dashboard-shell' : ' client-shell') + '"><aside class="sidebar"><div class="brand">' + brandLockup + '</div><div class="mobile-brand"><img src="./icon-192.png" width="32" height="32" alt=""><span>DL Training</span></div>'+
     '<p class="nav-label">SEGUIMIENTO</p><nav class="nav" aria-label="Secciones">'+navigation+'</nav><div class="sidebar-foot"><strong>David Llanos · Coaching</strong><small>'+
     (session ? esc(session.email) : 'Demo · Datos de este navegador')+'</small></div></aside>'+
     '<div class="main"><header class="topbar"><div class="crumb">Coaching / '+breadcrumb+'</div><div class="role">'+account+

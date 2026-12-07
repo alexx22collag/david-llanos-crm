@@ -738,3 +738,12 @@
   .client-shell .content .grid { grid-template-columns: minmax(0, 1fr); }
   .client-shell .content .grid > * { min-width: 0; }
 }
+
+@media (max-width: 700px) {
+  .shell .sidebar {
+    z-index: 7;
+    padding-top: calc(10px + env(safe-area-inset-top));
+  }
+  .mobile-brand { gap: 8px; font-size: 1rem; letter-spacing: .01em; }
+  .mobile-brand img { display: block; width: 32px; height: 32px; border-radius: 6px; }
+}
