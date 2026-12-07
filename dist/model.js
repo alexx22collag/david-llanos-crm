@@ -147,6 +147,19 @@ export function weekComplete(week) {
     exercise.sets.length > 0 && exercise.sets.every(set => set.done === true));
 }
 
+export function sealManualWeek(week) {
+  const skippedAtClose = Object.fromEntries(week.exercises.flatMap(exercise => {
+    const skipped = exercise.sets.flatMap((set, index) => set.done ? [] : [index]);
+    return skipped.length ? [[exercise.id, skipped]] : [];
+  }));
+  return {
+    ...week, skippedAtClose,
+    exercises: week.exercises.map(exercise => ({
+      ...exercise, sets: exercise.sets.map(set => ({ ...set, done: true }))
+    }))
+  };
+}
+
 export function submitWeek(client, mode = 'manual') {
   if (client.week.status !== 'active') throw Error('Esta semana ya se ha enviado.');
   client.week.status = 'submitted';
@@ -156,6 +169,10 @@ export function submitWeek(client, mode = 'manual') {
 export function returnWeek(client, note) {
   if (client.week.status !== 'submitted') throw Error('Solo puedes devolver una semana enviada.');
   if (!note.trim()) throw Error('Indica qué debe corregir el cliente.');
+  for (const exercise of client.week.exercises) {
+    for (const index of client.week.skippedAtClose?.[exercise.id] || []) exercise.sets[index].done = false;
+  }
+  delete client.week.skippedAtClose;
   client.week.status = 'active';
   client.week.revisionNote = note.trim();
 }
@@ -186,7 +203,7 @@ export function estimatedRM(set, input) {
   return Math.round(estimate * 10) / 10;
 }
 
-export function finishReview(client, feedback, decisions, { closeActive = false } = {}) {
+export function finishReview(client, feedback, decisions, { closeActive = false, archive = true } = {}) {
   if (client.week.status !== 'submitted' && !(closeActive && client.week.status === 'active')) throw Error('La semana debe estar enviada.');
   const progression = client.week.exercises.map(exercise => {
     const choice = decisions.get(exercise.id);
@@ -203,7 +220,7 @@ export function finishReview(client, feedback, decisions, { closeActive = false 
   if (client.week.status === 'active') submitWeek(client, 'coach');
   approveWeek(client, feedback);
   client.week.progression = progression;
-  archiveWeek(client);
+  if (archive) archiveWeek(client);
 }
 
 export function archiveWeek(client) {

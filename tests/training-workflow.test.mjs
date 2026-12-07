@@ -4,7 +4,7 @@ import { postponeReview, reviewAgenda, weeklyReview } from '../dist/agenda.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { demoContent } from '../dist/demo-content.js';
-import { estimatedRM, finishReview, submitWeek } from '../dist/model.js';
+import { archiveWeek, estimatedRM, finishReview, submitWeek } from '../dist/model.js';
 import { applyStateChanges, stateChanges } from '../dist/state-changes.js';
 import { updateWorkspace, view } from '../workspace-state.mjs';
 
@@ -203,4 +203,31 @@ test('el envío automático exige todas las series y el cierre del entrenador ad
   assert.equal(client.history[0].submissionMode, 'coach');
   assert.equal(client.history[0].exercises[0].sets[0].done, false);
   assert.equal(client.week.status, 'active');
+});
+
+test('mandar una semana parcial materializa la cita y distingue las series que quedaron sin hacer', () => {
+  const data = { version: 1, ...demoContent() };
+  data.weeklyReview = { weekday: 0, time: '19:00', anchorDate: '2032-01-05' };
+  const client = data.clients[2];
+  const session = { data, access: { role:'client', clientId:client.id } };
+  const input = structuredClone(view(session).data);
+  const draft = input.clients[0];
+  const exercise = draft.week.exercises[0];
+  Object.assign(exercise.sets[0], { weight:'37.5', reps:'9', rir:'2', done:true });
+  submitWeek(draft);
+  const updated = updateWorkspace(session, input, 'coach@example.test');
+  const sent = updated.clients[2];
+  assert.ok(sent.week.exercises.every(item => item.sets.every(set => set.done)));
+  assert.deepEqual(sent.week.skippedAtClose[exercise.id], [1,2]);
+  assert.equal(sent.week.exercises[0].sets[0].weight, '37.5');
+  assert.equal(sent.week.exercises[0].sets[1].reps, '');
+  assert.equal(updated.agenda[0].clientId, client.id);
+  assert.equal(updated.agenda[0].time, '19:00');
+  const decisions = new Map(sent.week.exercises.map(item => [item.id, { action:'keep' }]));
+  finishReview(sent,'Revisada',decisions,{ archive:false });
+  assert.equal(sent.week.status,'approved');
+  assert.equal(sent.week.number,4);
+  archiveWeek(sent);
+  assert.equal(sent.history[0].status,'approved');
+  assert.equal(sent.week.number,5);
 });

@@ -1,6 +1,6 @@
-import { validBillingDate } from './dist/membership.js';
-import { weeklyReview } from './dist/agenda.js';
-import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises, weekComplete } from './dist/model.js';
+import { billingToday, validBillingDate } from './dist/membership.js';
+import { reviewForClient, weeklyReview } from './dist/agenda.js';
+import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises, weekComplete, sealManualWeek } from './dist/model.js';
 import { applyStateChanges } from './dist/state-changes.js';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeEmail } from './auth.mjs';
@@ -63,7 +63,7 @@ export function clientChange(current, incoming, now = new Date()) {
     week.submittedAt = now.toISOString();
     if (submissionMode) week.submissionMode = submissionMode;
   }
-  return { ...current, week, measurements };
+  return { ...current, week: status === 'submitted' && submissionMode !== 'automatic' ? sealManualWeek(week) : week, measurements };
 }
 
 function assignedResources(data, client) {
@@ -99,9 +99,14 @@ export function updateWorkspace(session, incoming, adminEmail) {
     const client = data.clients.find(item => item.id === access.clientId);
     if (incoming.clients.length !== 1 || !isDeepStrictEqual(incoming.resources, assignedResources(data, client)) ||
         (!isDeepStrictEqual(incoming.agenda, visibleAgenda(data, client)) || (incoming.templates && !isDeepStrictEqual(incoming.templates, [])))) throw Error('Solo puedes editar tu ficha.');
-    next = { ...data, clients: data.clients.map(item =>
-      item.id === access.clientId ? clientChange(item, incoming.clients[0]) : item
-    ) };
+    const updated = clientChange(client, incoming.clients[0]);
+    next = { ...data, clients: data.clients.map(item => item.id === access.clientId ? updated : item) };
+    if (client.week.status === 'active' && updated.week.status === 'submitted' && !reviewForClient(data.agenda, updated)) {
+      const recurring = weeklyReview(data, updated);
+      const fallback = { ...data, weeklyReview: { weekday: 0, time: '19:00', anchorDate: billingToday() } };
+      const entry = recurring || weeklyReview(fallback, updated);
+      if (entry) next.agenda = [...data.agenda, entry];
+    }
   } else {
     if (!Array.isArray(incoming.resources) || !Array.isArray(incoming.agenda)) throw Error('Formato de datos no válido.');
     const weeklyReview = Object.hasOwn(incoming, 'weeklyReview') ? incoming.weeklyReview : data.weeklyReview;

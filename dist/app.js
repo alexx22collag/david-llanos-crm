@@ -3,7 +3,7 @@ import { stateChanges } from './state-changes.js';
 import { demoContent, demoMemberships, templatePlans } from './demo-content.js';
 import {
   sections, uid, freshWeek, seed, submitWeek, returnWeek, archiveWeek,
-  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate, weekComplete
+  createExercise, updateExercise, maxSets, migrateTraining, previousExercise, hasSetLog, estimatedRM, finishReview, planPeriods, rmFormulas, rmSettings, muscleGroups, starterExercises, canAssignTemplate, weekComplete, sealManualWeek
 } from './model.js';
 import { dateKey, localDate, monthDays, shiftMonth, eventTypes, webLink, eventCalendar, eventMessage, postponeReview, reviewForClient, reviewAgenda, weeklyReview } from './agenda.js';
 import { dashboard, clientDirectory, directoryRows, reviewInbox, clientProfile, appointmentStatus } from './coach.js';
@@ -218,7 +218,7 @@ function selectField(name, label, options, selected = '') {
 }
 function weeklyProgress(week) {
   const sets = week.exercises.flatMap(exercise => exercise.sets);
-  const done = sets.filter(set => set.done).length;
+  const done = sets.filter(set => set.done).length - Object.values(week.skippedAtClose || {}).reduce((sum, items) => sum + items.length, 0);
   return { done, total: sets.length, text: done + ' de ' + sets.length + ' series hechas', percent: sets.length ? Math.round(done / sets.length * 100) : 0 };
 }
 
@@ -263,10 +263,11 @@ function setTable(e, editable, previous) {
         : (set[name] === '' ? '—' : number(set[name]));
       return cell(heading, value);
     }).join('');
+    const skipped = e.skippedAtClose?.includes(index);
     const done = editable
       ? '<label class="set-check"><input type="checkbox" aria-label="Marcar serie ' + n + ' de ' + esc(e.name) + ' como hecha"' + attrs +
         ' data-field="done" ' + (set.done ? 'checked' : '') + '></label>'
-      : (set.done ? '<span class="set-done">Sí</span>' : '—');
+      : (skipped ? '<span class="muted">Sin completar</span>' : set.done ? '<span class="set-done">Sí</span>' : '—');
     const rm = estimatedRM(set, data.rmSettings);
     return '<tr class="set-row" role="row">' + rowHeader + values + cell('1RM est.', '<span data-estimated-rm>' + (rm == null ? '—' : number(rm) + ' kg') + '</span>') + cell('Hecha', done) + '</tr>' +
       (reference ? '<tr class="set-reference" role="row"><td colspan="7" role="cell">Anterior, serie ' + n + ': ' + reference + '</td></tr>' : '');
@@ -302,9 +303,10 @@ function workoutLog(week) {
   return days.map(day => '<div class="log-day"><h3>' + esc(day) + '</h3>' +
     week.exercises.filter(e => e.day === day).map(e => {
       const decision = week.progression?.find(item => item.id === e.id);
-      if (!decision) return exercise(e);
+      const logged = { ...e, skippedAtClose: week.skippedAtClose?.[e.id] };
+      if (!decision) return exercise(logged);
       const label = { keep: 'Mantener', increase: 'Subir peso', decrease: 'Bajar peso' }[decision.action];
-      return exercise({ ...e, nextLoadLabel: label + (decision.target !== '' ? ' · ' + number(decision.target) + ' kg' : '') });
+      return exercise({ ...logged, nextLoadLabel: label + (decision.target !== '' ? ' · ' + number(decision.target) + ' kg' : '') });
     }).join('') + '</div>').join('');
 }
 function training(c) {
@@ -317,9 +319,9 @@ function training(c) {
   return '<div class="grid"><div><section class="card"><div class="card-head"><h2>Rutina asignada</h2>'+badge(w)+'</div>'+
     (editable && days.length ? '<p data-save-status role="status" class="footer-note">' + (unsavedSeries.size ? 'Registros pendientes.' : '') + '</p>' + '<div data-retry-series ' + (unsavedSeries.size ? '' : 'hidden') + '>' + btn('Reintentar registros pendientes','retry-series') + '</div>' + '<p class="footer-note">RPE: esfuerzo percibido de 1 a 10. RIR: repeticiones que te quedaban. El 1RM se estima con ' + rmFormulas[rmSettings(data.rmSettings).formula] + (rmSettings(data.rmSettings).includeRir ? ' y el RIR registrado.' : ' y las repeticiones realizadas.') + '</p>' : '')+
     (days.length ? '<div class="day-tabs" aria-label="Días de entrenamiento">'+days.map(d => '<button data-action="day" data-value="'+esc(d)+'" aria-pressed="'+(d===selected)+'" class="'+(d===selected?'active':'')+'">'+esc(d)+'</button>').join('')+'</div><div>'+
-      w.exercises.filter(e => e.day === selected).map(e => exercise(e, editable, coachEdit, editable ? previousExercise(c.history, e) : undefined, true)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
+      w.exercises.filter(e => e.day === selected).map(e => exercise({ ...e, skippedAtClose: w.skippedAtClose?.[e.id] }, editable, coachEdit, editable ? previousExercise(c.history, e) : undefined, true)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
     '<aside><div class="week-banner"><h2>Semana '+w.number+'</h2><p data-series-progress>'+text+'</p><div class="progress" role="progressbar" aria-label="Series completadas" aria-valuenow="'+percent+'"><span style="width:'+percent+'%"></span></div></div>'+
-    '<section class="card"><h2>Objetivo</h2><p class="muted">'+esc(c.goal || 'Pendiente de definir')+'</p>'+btn(editable ? 'Cerrar y enviar a revisión' : 'Ver revisión','view','',4)+'</section></aside></div>';
+    '<section class="card"><h2>Objetivo</h2><p class="muted">'+esc(c.goal || 'Pendiente de definir')+'</p>'+btn(editable ? 'Mandar a revisar' : 'Ver revisión','view','',4)+'</section></aside></div>';
 }
 function reviewDecisions(week) {
   const days = [...new Set(week.exercises.map(item => item.day))];
@@ -328,7 +330,7 @@ function reviewDecisions(week) {
       week.exercises.filter(item => item.day === label).map(item => {
         const name = 'decision-' + esc(item.id);
         const target = item.target ?? '';
-        return exercise(item) + '<fieldset class="load-review"><legend>Carga siguiente · ' + esc(item.name) + '</legend>' +
+        return exercise({ ...item, skippedAtClose: week.skippedAtClose?.[item.id] }) + '<fieldset class="load-review"><legend>Carga siguiente · ' + esc(item.name) + '</legend>' +
           [['keep','Mantener'],['increase','Subir peso'],['decrease','Bajar peso']].map(([value,label]) =>
             '<label><input type="radio" name="' + name + '" value="' + value + '"' + (value === 'keep' ? ' checked' : '') + '> ' + label + '</label>').join('') +
           field('target-' + item.id, 'Nueva carga (kg)', 'type="number" min="0" max="999" step="any" inputmode="decimal"', target) +
@@ -336,7 +338,7 @@ function reviewDecisions(week) {
       }).join('') + '</details>').join('') +
     area('feedback','Comentario del entrenador','','maxlength="1500"') +
     '<div class="modal-actions">' + (week.status === 'submitted' ? btn('Pedir corrección','return-week') : '') +
-    '<button class="btn primary">Guardar revisión y abrir siguiente semana</button></div></form>';
+    '<button class="btn primary">Guardar revisión</button></div></form>';
 }
 
 function reviewSchedule(client) {
@@ -373,7 +375,7 @@ function review(c) {
       field('sleep','Horas de sueño por noche','required type="number" min="0" max="24" step="0.5"',w.wellbeing.sleep)+
       field('adherence','Adherencia (%)','required type="number" min="0" max="100"',w.wellbeing.adherence)+
       area('notes','Notas de la semana',w.wellbeing.notes,'maxlength="1500"')+
-      '<div class="full"><p class="footer-note">Puedes enviar la semana aunque falten series. Tu entrenador revisará los registros que hayas guardado.</p><button class="btn primary">Cerrar y enviar a revisión</button></div></form>' :
+      '<div class="full"><p class="footer-note">Esto cierra la rutina y la manda a la agenda de revisión. David verá qué series quedaron sin completar.</p><button class="btn primary">Mandar a revisar</button></div></form>' :
       readReview(w) +
       (canClose && !forced ? '<div class="actions">' + btn('Revisar con lo registrado','coach-close-week','primary') + '</div>' : '') +
       (role === 'coach' && w.status === 'approved' ? '<div class="actions">'+btn('Archivar y abrir nueva semana','archive','primary')+'</div>' : ''))+'</section>'+
@@ -1516,12 +1518,13 @@ document.addEventListener('submit', async event => {
         if (unsavedSeries.size) throw Error('Hay series pendientes. Reintenta el guardado antes de enviar la semana.');
         c.week.wellbeing = {energy:Number(values.energy),sleep:Number(values.sleep),adherence:Number(values.adherence),notes:values.notes};
         submitWeek(c);
+        if (authMode === 'demo') c.week = sealManualWeek(c.week);
         break;
       case 'approve':
         completeReviewEvents(next, c);
         finishReview(c, values.feedback, new Map(c.week.exercises.map(e =>
           [e.id, { action: values['decision-' + e.id], target: values['target-' + e.id] }])),
-          { closeActive: role === 'coach' && coachCloseWeek === c.id + ':' + c.week.number && canCoachClose(data, c) });
+          { closeActive: role === 'coach' && coachCloseWeek === c.id + ':' + c.week.number && canCoachClose(data, c), archive: false });
         coachCloseWeek = '';
         break;
       case 'return-week': returnWeek(c,values.reason); break;
@@ -1541,7 +1544,7 @@ document.addEventListener('submit', async event => {
     if (kind === 'event' || kind === 'schedule-reviews') agendaDate = values.date;
     render();
   }
-  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'demo-memberships':'Tarifas de ejemplo cargadas', 'membership-action':'Suscripción actualizada', 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión guardada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
+  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'demo-memberships':'Tarifas de ejemplo cargadas', 'membership-action':'Suscripción actualizada', 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión guardada. La semana está lista para archivar.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
   if (kind === 'client' && inviting) await showInvitation(client());
 });
 

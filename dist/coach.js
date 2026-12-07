@@ -1,5 +1,5 @@
 import { clientIsActive } from './membership.js';
-import { dateKey, localDate, eventTypes } from './agenda.js';
+import { dateKey, localDate, eventTypes, reviewForClient, weeklyReview } from './agenda.js';
 
 const dayFormat = new Intl.DateTimeFormat('es-ES', { weekday: 'short' });
 const shortDate = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' });
@@ -27,7 +27,7 @@ export const directoryFilters = {
   all: 'Todos', active: 'Activos', inactive: 'Inactivos', submitted: 'Por revisar',
   approved: 'Aprobados', unassigned: 'Sin rutina'
 };
-export const inboxFilters = { submitted: 'Por revisar', approved: 'Por archivar', archived: 'Historial' };
+export const inboxFilters = { submitted: 'Por revisar', approved: 'Por archivar', incomplete: 'Incompletas', archived: 'Historial' };
 const normalize = value => value.toLocaleLowerCase('es').normalize('NFD').replace(/\p{Diacritic}/gu, '');
 
 export function filteredClients(clients, query, filter) {
@@ -138,7 +138,9 @@ export function directoryRows(data, { esc, initials, progress, badge }, query, f
 
 export function reviewInbox({ data, ui, filter }) {
   const { btn, esc, head, progress, date } = ui;
+  const incomplete = data.clients.filter(c => c.week.status === 'active' && c.week.exercises.length);
   const counts = {
+    incomplete: incomplete.length,
     submitted: data.clients.filter(c => c.week.status === 'submitted').length,
     approved: data.clients.filter(c => c.week.status === 'approved').length,
     archived: data.clients.reduce((sum, c) => sum + c.history.length, 0)
@@ -147,20 +149,22 @@ export function reviewInbox({ data, ui, filter }) {
   const entries = filter === 'archived'
     ? data.clients.flatMap(client => client.history.map((week, index) => ({ client, week, index })))
       .sort((a, b) => (b.week.archivedAt || '').localeCompare(a.week.archivedAt || ''))
-    : data.clients.filter(client => client.week.status === filter).map(client => ({ client, week: client.week }))
+    : (filter === 'incomplete' ? incomplete : data.clients.filter(client => client.week.status === filter))
+      .map(client => ({ client, week: client.week }))
       .sort((a, b) => (a.week.submittedAt || '').localeCompare(b.week.submittedAt || ''));
   const rows = entries.map(({ client, week, index }) => {
     const stamp = filter === 'archived' ? week.archivedAt : week.submittedAt;
+    const appointment = filter === 'incomplete' ? reviewForClient(data.agenda, client) || weeklyReview(data, client) : null;
     return '<button class="inbox-row" data-action="' + (index === undefined ? 'open-review' : 'review-history') +
       '" data-value="' + esc(client.id) + '"' + (index === undefined ? '' : ' data-index="' + index + '"') + '>' +
       '<span><strong>' + esc(client.name) + '</strong><small>Semana ' + week.number +
-      (stamp ? ' · ' + date(stamp) : '') + '</small></span><span>' + progress(week).text + '</span>' +
-      '<span class="badge">' + (filter === 'archived' ? 'Archivada' : filter === 'approved' ? 'Aprobada' : 'Enviada') + '</span></button>';
+      (stamp ? ' · ' + date(stamp) : appointment ? ' · Revisión ' + date(appointment.date) + ' a las ' + esc(appointment.time) : '') + '</small></span><span>' + progress(week).text + '</span>' +
+      '<span class="badge">' + (filter === 'archived' ? 'Archivada' : filter === 'approved' ? 'Aprobada' : filter === 'incomplete' ? 'Incompleta' : 'Enviada') + '</span></button>';
   }).join('');
-  return head('Seguimiento semanal', 'Revisiones', 'Atiende las semanas enviadas y consulta el historial.') +
+  return head('Seguimiento semanal', 'Revisiones', 'Revisa las semanas enviadas o incompletas y archiva las ya revisadas.') +
     '<section class="card glass-panel">' + controls(filters, filter, 'review-filter', btn) +
     (rows || '<div class="workspace-empty"><strong>' + ({
-      submitted: 'No hay revisiones por atender', approved: 'No hay semanas por archivar', archived: 'Aún no hay semanas archivadas'
+      submitted: 'No hay revisiones por atender', approved: 'No hay semanas por archivar', incomplete: 'No hay semanas incompletas', archived: 'Aún no hay semanas archivadas'
     })[filter] + '</strong></div>') + '</section>';
 }
 
