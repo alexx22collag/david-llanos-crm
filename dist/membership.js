@@ -31,7 +31,7 @@ export function startMembership(plan, start) {
 export function membershipStatus(plan, today = billingToday()) {
   if (!plan) return 'none';
   if (plan.paymentStatus === 'unpaid') return 'unpaid';
-  if (!plan.renewalOn || today < plan.renewalOn) return 'current';
+  if (!plan.renewalOn || today <= plan.renewalOn) return 'current';
   return plan.graceUntil && today < plan.graceUntil ? 'grace' : 'expired';
 }
 
@@ -44,7 +44,8 @@ export function updateMembership(plan, action, today = billingToday()) {
   if (action === 'grace') {
     if (plan.paymentStatus === 'unpaid') throw Error('Registra el pago para reactivar este plan.');
     if (plan.graceUntil) throw Error('Este vencimiento ya tiene un plazo adicional.');
-    return { ...plan, graceUntil: addBillingDays(today > plan.renewalOn ? today : plan.renewalOn, 5) };
+    const firstGraceDay = addBillingDays(plan.renewalOn, 1);
+    return { ...plan, graceUntil: addBillingDays(today > firstGraceDay ? today : firstGraceDay, 5) };
   }
   if (action === 'unpaid') return { ...plan, graceUntil: '', paymentStatus: 'unpaid' };
   if (action === 'paid') {
@@ -63,5 +64,22 @@ export function subscriptionEvents(clients) {
       type: 'subscription', date: plan.renewalOn, time: '', unpaid: plan.paymentStatus === 'unpaid'
     };
     return plan.graceUntil ? [renewal, { ...renewal, id: renewal.id + '-grace', date: plan.graceUntil, grace: true }] : [renewal];
+  });
+}
+
+export function canRequestPlanChange(client, today = billingToday()) {
+  const renewal = client?.subscription?.renewalOn;
+  return Boolean(renewal && clientIsActive(client, today) && today >= addBillingDays(renewal, -7) &&
+    today <= renewal && !['pending','approved'].includes(client.planChange?.status));
+}
+
+export function planChangeEvents(clients) {
+  return clients.flatMap(client => {
+    const change = client.planChange;
+    if (!change) return [];
+    return [{
+      id: change.id, clientId: client.id, type: 'plan-change', date: change.reviewOn, time: '',
+      completed: change.status !== 'pending'
+    }];
   });
 }

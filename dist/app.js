@@ -1,4 +1,4 @@
-import { billingToday, addBillingDays, membershipStatus, startMembership, subscriptionEvents, updateMembership } from './membership.js';
+import { billingToday, addBillingDays, membershipStatus, startMembership, subscriptionEvents, updateMembership, canRequestPlanChange, planChangeEvents } from './membership.js';
 import { stateChanges } from './state-changes.js';
 import { demoContent, demoMemberships, templatePlans } from './demo-content.js';
 import {
@@ -157,7 +157,7 @@ const stat = (label, value, hint) => '<div class="stat"><div class="label">'+lab
 function agendaPage() {
   return head('Calendario del entrenador', 'Agenda', 'Programa llamadas y revisiones para tus clientes.', btn('Horario semanal de revisión','weekly-review') + btn('+ Nueva cita', 'new-event', 'primary')) +
     '<div class="agenda-toolbar"><label>Mostrar <select id="agenda-filter">' +
-    [['all', 'Todas las citas'], ['call', 'Llamadas'], ['review', 'Revisiones'], ['subscription','Suscripciones']].map(([value, label]) =>
+    [['all', 'Todas las citas'], ['call', 'Llamadas'], ['review', 'Revisiones'], ['subscription','Suscripciones'], ['plan-change','Cambios de plan']].map(([value, label]) =>
       '<option value="' + value + '"' + (agendaFilter === value ? ' selected' : '') + '>' + label + '</option>').join('') +
     '</select></label></div>' + calendarPanel();
 }
@@ -195,14 +195,14 @@ function calendarPanel() {
 }
 
 function coachAgenda(workspace) {
-  return [...reviewAgenda(workspace), ...subscriptionEvents(workspace.clients)];
+  return [...reviewAgenda(workspace), ...subscriptionEvents(workspace.clients), ...planChangeEvents(workspace.clients)];
 }
 function subscriptionLabel(entry) {
   return entry.unpaid ? 'Suscripción sin pagar' : entry.grace ? 'Fin del plazo de pago' : 'Revisar suscripción';
 }
 function eventListItem(entry, showDate = false) {
   const assigned = data.clients.find(c => c.id === entry.clientId);
-  const title = (entry.type === 'subscription' ? subscriptionLabel(entry) : eventTypes[entry.type]) + ' · ' + (assigned?.name || 'Cliente');
+  const title = (entry.type === 'subscription' ? subscriptionLabel(entry) : entry.type === 'plan-change' ? 'Revisar cambio de plan' : eventTypes[entry.type]) + ' · ' + (assigned?.name || 'Cliente');
   return '<button class="agenda-entry' + (entry.completed ? ' completed' : '') + '" data-action="show-event" data-value="' + esc(entry.id) + '">' +
     '<span class="agenda-time">' + (showDate ? date(entry.date) + (entry.time ? ' · ' : '') : '') + esc(entry.time) + '</span>' +
     '<strong>' + esc(title) + '</strong>' +
@@ -430,9 +430,10 @@ function resources() {
   return library + '<section class="card"><h2>Primeros pasos</h2><details class="resource"><summary>Registrar un entrenamiento</summary><p>Elige tu día, anota el peso, las repeticiones, el RPE y el RIR de cada serie y márcala como hecha. Usa Iniciar descanso para contar el tiempo pautado.</p></details><details class="resource"><summary>Enviar la revisión semanal</summary><p>Completa tu revisión y pulsa Enviar semana. Tu entrenador podrá comentarla, aprobarla y guardarla en tu historial.</p></details><details class="resource"><summary>Añadir la app al iPhone</summary><p>Abre la app en Safari. Pulsa Compartir y después Añadir a pantalla de inicio.</p></details></section>';
 }
 const captions = ['Consulta los días y los ejercicios de la rutina.','Consulta las pautas de alimentación.','Sigue los cambios a partir de las mediciones registradas.','Consulta y registra tus medidas.','Consulta lo registrado y el estado de la revisión.','Aprende a usar tu espacio de seguimiento.', ''];
+const planPrice = plan => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(plan.priceCents / 100);
 function subscriptionDetails(plan) {
   if (!plan) return '<p class="muted">Sin plan asignado.</p>';
-  const price = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(plan.priceCents / 100);
+  const price = planPrice(plan);
   return '<h3>' + esc(plan.name) + '</h3><p>' + price + ' · ' + esc(planPeriods[plan.period]) + '</p>' +
     (plan.includes.length ? '<ul class="plan-includes">' + plan.includes.map(item => '<li>' + esc(item) + '</li>').join('') + '</ul>' : '') +
     (plan.startedOn ? '<p class="muted">Alta ' + date(plan.startedOn) + '</p>' : '') +
@@ -441,12 +442,31 @@ function subscriptionDetails(plan) {
     (plan.paymentStatus === 'unpaid' ? '<span class="badge gray">No pagado</span>' :
       membershipStatus(plan) === 'expired' ? '<span class="badge gray">Vencido</span>' : '');
 }
+function planChangePanel(client) {
+  const change = client.planChange;
+  const renewal = client.subscription?.renewalOn;
+  const states = {
+    pending: 'Pendiente de revisión',
+    approved: 'Aprobado. Se aplicará al registrar el pago de la renovación.',
+    rejected: 'Solicitud rechazada',
+    applied: 'Cambio aplicado',
+    superseded: 'La solicitud se cerró al cambiar el plan desde la ficha.'
+  };
+  return (change ? '<div class="plan-change-status"><h3>Cambio a ' + esc(change.targetPlan.name) +
+    '</h3><p>' + esc(states[change.status] || '') + '</p>' +
+    (role === 'coach' && change.status === 'pending' ? '<p class="muted">Revisar el ' + date(change.reviewOn) + '</p>' +
+      '<div class="actions">' + btn('Revisar solicitud','show-event','',change.id) + '</div>' : '') + '</div>' : '') +
+    (role === 'client' && renewal ? (canRequestPlanChange({ ...client, accessEnabled: Boolean(session) }) && data.planOptions?.length ?
+      btn('Solicitar cambio de plan','request-plan-change','primary') :
+      billingToday() < addBillingDays(renewal,-7) ?
+        '<p class="muted">Podrás solicitar un cambio del ' + date(addBillingDays(renewal,-7)) + ' al ' + date(renewal) + ' inclusive.</p>' : '') : '');
+}
 function membershipActions(client) {
   const plan = client.subscription;
   if (!plan) return '';
   if (!plan.startedOn) return '<p class="muted">Configura la fecha de alta desde Editar ficha.</p>';
   if (!plan.renewalOn) return '';
-  return '<div class="actions">' + btn('Registrar pago','membership-action','primary',client.id + '|paid') +
+  return planChangePanel(client) + '<div class="actions">' + btn('Registrar pago','membership-action','primary',client.id + '|paid') +
     (plan.graceUntil || plan.paymentStatus === 'unpaid' ? '' : btn('Dar 5 días','membership-action','',client.id + '|grace')) +
     (plan.paymentStatus === 'unpaid' ? '' : btn('Marcar no pagado','membership-action','danger',client.id + '|unpaid')) + '</div>';
 }
@@ -601,8 +621,9 @@ function render() {
     profile: () => clientProfile({ client: c, data: { ...data, agenda: coachAgenda(data) }, ui: coachUi, signedIn: ['google', 'cloudflare'].includes(authMode), googleLoginEnabled })
   }[view];
   const content = coachView ? coachView() :
-    head(esc(c.name),sections[index] || 'Mi plan',captions[index],action) +
-    (index === 6 ? '<section class="card">' + subscriptionDetails(c.subscription) + '</section>' :
+    head(role === 'client' && index === 0 ? '¡Bienvenido, ' + esc(clientProfileName(c).firstName) + '!' : esc(c.name),
+      sections[index] || 'Mi plan',captions[index],action) +
+    (index === 6 ? '<section class="card">' + subscriptionDetails(c.subscription) + planChangePanel(c) + '</section>' :
       [training, nutrition, evolution, measurements, review][index](c));
   const clientTabs = role === 'coach' && inClient
     ? '<nav class="record-nav" aria-label="Ficha del cliente">' + navButton('Ficha','profile') + sections.slice(0, 5).map(navButton).join('') + '</nav>' : '';
@@ -1001,6 +1022,26 @@ document.addEventListener('click', async event => {
         '<p class="full">Añade tarifas ficticias y estados de prueba a las fichas de demostración que estén sin plan.</p>',
         'demo-memberships','Cargar tarifas');
       break;
+    case 'request-plan-change': {
+      if (role !== 'client' || !canRequestPlanChange({ ...c, accessEnabled: Boolean(session) }) || !data.planOptions?.length) break;
+      dialog('Solicitar cambio de plan',
+        selectField('targetPlan','Nuevo plan',data.planOptions.map(plan => [plan.id,plan.name + ' · ' + planPrice(plan) + ' · ' + planPeriods[plan.period]])) +
+        '<p class="full muted">David revisará tu solicitud. Si la aprueba, el cambio se aplicará al registrar el pago de la renovación.</p>',
+        'request-plan-change','Enviar solicitud');
+      break;
+    }
+    case 'plan-change-decision': {
+      if (role !== 'coach') break;
+      const [id, decision] = value.split('|');
+      const member = data.clients.find(item => item.planChange?.id === id && item.planChange.status === 'pending');
+      if (!member || !['approved','rejected'].includes(decision)) break;
+      const label = decision === 'approved' ? 'Aprobar cambio' : 'Rechazar cambio';
+      dialog(label + ' · ' + esc(member.name), '<div class="full">' +
+        subscriptionDetails(member.planChange.targetPlan) + '</div>' +
+        field('member','', 'type="hidden"', member.id) + field('request','', 'type="hidden"',id) +
+        field('decision','', 'type="hidden"',decision), 'plan-change-decision',label);
+      break;
+    }
     case 'membership-action': {
       if (role !== 'coach') break;
       const [id, decision] = value.split('|');
@@ -1026,6 +1067,19 @@ document.addEventListener('click', async event => {
     case 'export-event': {
       if (role !== 'coach') break;
       const entry = coachAgenda(data).find(item => item.id === value);
+      if (entry?.type === 'plan-change') {
+        const member = data.clients.find(item => item.id === entry.clientId);
+        if (!member?.planChange) break;
+        const change = member.planChange;
+        dialog('Cambio de plan · ' + esc(member.name),
+          '<div class="full"><p>Plan actual: <strong>' + esc(member.subscription?.name || 'Sin plan') +
+          '</strong></p><p>Plan solicitado</p>' + subscriptionDetails(change.targetPlan) +
+          (change.status === 'pending' ? '<div class="actions">' +
+            btn('Aprobar cambio','plan-change-decision','primary',change.id + '|approved') +
+            btn('Rechazar cambio','plan-change-decision','',change.id + '|rejected') + '</div>' : planChangePanel(member)) + '</div>',
+          'event-details','');
+        break;
+      }
       if (entry?.type === 'subscription') {
         const member = data.clients.find(item => item.id === entry.clientId);
         if (member) dialog(subscriptionLabel(entry) + ' · ' + esc(member.name),
@@ -1537,11 +1591,26 @@ document.addEventListener('submit', async event => {
         }
         break;
       }
+      case 'request-plan-change':
+        if (role !== 'client' || !c || !canRequestPlanChange({ ...c, accessEnabled: Boolean(session) })) throw Error('La solicitud solo está disponible cerca de la renovación.');
+        next.planChangeRequest = values.targetPlan;
+        break;
+      case 'plan-change-decision':
+        if (role !== 'coach') throw Error('Solo el entrenador puede decidir el cambio.');
+        next.planChangeDecision = { clientId: values.member, id: values.request, status: values.decision };
+        break;
       case 'membership-action': {
         if (role !== 'coach') throw Error('Solo el entrenador puede gestionar la suscripción.');
         const member = next.clients.find(item => item.id === values.member);
         if (!member?.subscription || member.subscription.renewalOn !== values.renewal) throw Error('La renovación cambió. Vuelve a abrir la ficha.');
-        member.subscription = updateMembership(member.subscription, values.decision);
+        const change = member.planChange;
+        if (values.decision === 'paid' && change?.status === 'pending') {
+          throw Error('Aprueba o rechaza primero la solicitud de cambio de plan.');
+        }
+        if (values.decision === 'paid' && change?.status === 'approved') {
+          const today = billingToday();
+          member.subscription = startMembership(change.targetPlan, today > change.renewalOn ? today : change.renewalOn);
+        } else member.subscription = updateMembership(member.subscription, values.decision);
         break;
       }
       case 'weekly-review':
@@ -1643,7 +1712,7 @@ document.addEventListener('submit', async event => {
     if (kind === 'event' || kind === 'schedule-reviews') agendaDate = values.date;
     render();
   }
-  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'client-profile':'Perfil actualizado', 'admin-profile':'Perfil actualizado', 'demo-memberships':'Tarifas de ejemplo cargadas', 'membership-action':'Suscripción actualizada', 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión archivada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
+  notify(kind === 'client' && inviting ? 'Cliente invitado' : { 'request-plan-change':'Solicitud enviada a David', 'plan-change-decision':'Decisión guardada', 'client-profile':'Perfil actualizado', 'admin-profile':'Perfil actualizado', 'demo-memberships':'Tarifas de ejemplo cargadas', 'membership-action':'Suscripción actualizada', 'catalog-exercise':'Ejercicio guardado en el catálogo', 'rm-settings':'Configuración guardada', 'edit-plan':'Tarifa guardada', 'new-template':'Plantilla guardada', 'template-exercise':'Ejercicio guardado', 'remove-template-exercise':'Ejercicio quitado', client:'Ficha guardada',exercise:'Rutina guardada',measure:'Medición guardada',nutrition:'Pautas guardadas',submit:'Semana enviada',approve:'Revisión archivada. La siguiente semana está abierta.', 'load-sample':'Datos ficticios cargados', 'save-template':'Plantilla guardada', 'apply-template':'Rutina asignada','return-week':'Semana devuelta para corregir',archive:'Semana archivada. La siguiente ya está abierta.',event:'Cita guardada', 'weekly-review':'Horario semanal guardado', 'schedule-reviews':'Fecha de revisión guardada',resource:'Recurso guardado','revoke-access':'Acceso revocado'}[kind]);
   if (kind === 'client' && inviting) await showInvitation(client());
 });
 
@@ -1667,7 +1736,8 @@ function readNoticeKeys() {
 }
 const noticeKey = item => JSON.stringify([item.id, item.date, item.time, item.updatedAt, item.unpaid]);
 function currentNotices() {
-  const items = role === 'coach' ? subscriptionEvents(data.clients).filter(item => item.date <= billingToday()) : (liveAgenda ?? data.agenda);
+  const items = role === 'coach' ? [...subscriptionEvents(data.clients).filter(item => item.date <= billingToday()),
+    ...planChangeEvents(data.clients).filter(item => !item.completed)] : (liveAgenda ?? data.agenda);
   return [...items].sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
 }
 function noticeCenter() {
@@ -1679,12 +1749,12 @@ function noticeCenter() {
     (unread ? '<span class="notice-badge" aria-hidden="true">' + unread + '</span>' : '') +
     '</summary><section class="notice-panel" aria-label="Avisos de agenda"><div class="card-head"><h2>Notificaciones</h2>' +
     (unread ? btn('Marcar leídas','read-notices') : '') + '</div>' +
-    (items.map(item => '<article class="notice-item"><strong>' + (item.type === 'subscription' ? esc(subscriptionLabel(item) + ' · ' + (data.clients.find(client => client.id === item.clientId)?.name || 'Cliente')) :
+    (items.map(item => '<article class="notice-item"><strong>' + (item.type === 'subscription' || item.type === 'plan-change' ? esc((item.type === 'plan-change' ? 'Cambio de plan solicitado' : subscriptionLabel(item)) + ' · ' + (data.clients.find(client => client.id === item.clientId)?.name || 'Cliente')) :
       item.type === 'review' ? 'Revisión programada' : 'Llamada programada') +
       '</strong><p>' + longDate(item.date) + (item.time ? ' · ' + esc(item.time) : '') + '</p>' +
-      (item.type === 'subscription' ? btn('Revisar suscripción','show-event','',item.id) : '') +
+      (item.type === 'subscription' || item.type === 'plan-change' ? btn(item.type === 'plan-change' ? 'Revisar solicitud' : 'Revisar suscripción','show-event','',item.id) : '') +
       (item.type === 'call' && item.link ? external('Abrir llamada', item.link) : '') +
-      '</article>').join('') || '<p class="muted">' + (role === 'coach' ? 'No tienes suscripciones pendientes.' : 'No tienes citas ni revisiones pendientes.') + '</p>') + '</section></details>';
+      '</article>').join('') || '<p class="muted">' + (role === 'coach' ? 'No tienes avisos de suscripciones ni cambios de plan.' : 'No tienes citas ni revisiones pendientes.') + '</p>') + '</section></details>';
 }
 function refreshNotices() {
   const center = app.querySelector('[data-notice-center]');

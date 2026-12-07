@@ -747,3 +747,6 @@
   .mobile-brand { gap: 8px; font-size: 1rem; letter-spacing: .01em; }
   .mobile-brand img { display: block; width: 32px; height: 32px; border-radius: 6px; }
 }
+
+.plan-change-status { border-top: 1px solid #e1e4e8; padding-top: 12px; margin-block: 14px; }
+.dashboard-hero .hero-intro h1 { overflow-wrap: anywhere; }

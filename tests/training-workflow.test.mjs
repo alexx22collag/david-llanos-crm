@@ -1,5 +1,5 @@
 import { accountStore } from '../account-store.mjs';
-import { billingToday, clientIsActive, membershipStatus, startMembership, subscriptionEvents, updateMembership } from '../dist/membership.js';
+import { addBillingDays, billingToday, canRequestPlanChange, clientIsActive, membershipStatus, planChangeEvents, startMembership, subscriptionEvents, updateMembership } from '../dist/membership.js';
 import { postponeReview, reviewAgenda, weeklyReview } from '../dist/agenda.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -145,13 +145,14 @@ test('la suscripción pasa de vigente a vencida, admite cinco días y puede reno
   assert.equal(plan.renewalOn, '2028-02-29');
   const person = { accessEnabled: true, subscription: plan };
   assert.equal(clientIsActive(person, '2028-02-28'), true);
-  assert.equal(clientIsActive(person, '2028-02-29'), false);
+  assert.equal(clientIsActive(person, '2028-02-29'), true);
+  assert.equal(clientIsActive(person, '2028-03-01'), false);
   const extended = updateMembership(plan, 'grace', '2028-02-29');
-  assert.equal(extended.graceUntil, '2028-03-05');
-  assert.equal(membershipStatus(extended,'2028-03-04'),'grace');
-  assert.equal(membershipStatus(extended,'2028-03-05'),'expired');
+  assert.equal(extended.graceUntil, '2028-03-06');
+  assert.equal(membershipStatus(extended,'2028-03-05'),'grace');
+  assert.equal(membershipStatus(extended,'2028-03-06'),'expired');
   assert.deepEqual(subscriptionEvents([{ ...person, id:'1', subscription:extended }]).map(x => x.date),
-    ['2028-02-29','2028-03-05']);
+    ['2028-02-29','2028-03-06']);
   const unpaid = updateMembership(extended, 'unpaid', '2028-03-02');
   assert.equal(clientIsActive({ ...person, subscription:unpaid }, '2028-03-02'), false);
   assert.equal(updateMembership(plan, 'paid', '2028-02-29').renewalOn, '2028-03-31');
@@ -273,4 +274,40 @@ test('completar un día bloquea sus registros sin bloquear los siguientes', () =
   const index = client.week.exercises.findIndex(item => item.day !== day);
   assert.equal(updateWorkspace(session,{changes:[{path:path(index),value:'10'}]},'coach@example.test')
     .clients[2].week.exercises[index].sets[0].reps,'10');
+});
+
+test('el cambio de plan se solicita solo en el plazo y se programa una tarea para el día siguiente', () => {
+  const data = { version:1, ...demoContent() };
+  const existing = { id:'base', name:'Base', period:'month', priceCents:3000, includes:['Rutina'] };
+  const nextPlan = { ...existing, id:'other', name:'Otro plan', priceCents:4500 };
+  const today = billingToday();
+  const client = data.clients[2];
+  data.plans = [existing, nextPlan];
+  client.subscription = { ...startMembership(existing, addBillingDays(today,-31)), renewalOn:today };
+  client.accessEnabled = true;
+  const request = { changes:[{ path:['planChangeRequest'], value:nextPlan.id }] };
+  const access = { role:'client', clientId:client.id };
+  assert.equal(canRequestPlanChange(client,addBillingDays(today,-8)),false);
+  assert.equal(canRequestPlanChange(client,addBillingDays(today,-7)),true);
+  assert.equal(canRequestPlanChange(client,today),true);
+  assert.equal(canRequestPlanChange(client,addBillingDays(today,1)),false);
+  const started = updateWorkspace({ data, access },request,'coach@example.test');
+  const requested = started.clients[2];
+  assert.equal(requested.planChange.status,'pending');
+  assert.equal(requested.planChange.targetPlan.priceCents,4500);
+  assert.equal(planChangeEvents([requested])[0].date,addBillingDays(today,1));
+  assert.throws(() => updateWorkspace({ data:started, access },request,'coach@example.test'), /siete días/);
+  const coach = { role:'coach', email:'coach@example.test' };
+  const decide = status => ({changes:[{path:['planChangeDecision'],value:{clientId:client.id,id:requested.planChange.id,status}}]});
+  const rejected = updateWorkspace({ data:started, access:coach },decide('rejected'),coach.email);
+  assert.equal(rejected.clients[2].subscription.id,'base');
+  assert.equal(rejected.clients[2].planChange.status,'rejected');
+  const approved = updateWorkspace({ data:started, access:coach },decide('approved'),coach.email);
+  assert.equal(approved.clients[2].subscription.id,'base');
+  assert.equal(approved.clients[2].planChange.status,'approved');
+  const paid = structuredClone(approved);
+  paid.clients[2].subscription = startMembership(nextPlan,today);
+  const applied = updateWorkspace({ data:approved, access:coach },paid,coach.email);
+  assert.equal(applied.clients[2].subscription.id,'other');
+  assert.equal(applied.clients[2].planChange.status,'applied');
 });

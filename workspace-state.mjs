@@ -1,9 +1,9 @@
-import { billingToday, validBillingDate } from './dist/membership.js';
+import { addBillingDays, billingToday, canRequestPlanChange, validBillingDate } from './dist/membership.js';
 import { reviewForClient, weeklyReview } from './dist/agenda.js';
 import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises, weekComplete, sealManualWeek, completedDays } from './dist/model.js';
 import { applyStateChanges } from './dist/state-changes.js';
 import { isDeepStrictEqual } from 'node:util';
-import { normalizeEmail } from './auth.mjs';
+import { normalizeEmail, randomToken } from './auth.mjs';
 
 export const blankData = { version: 1, clients: [], agenda: [], resources: [] };
 const editableSetFields = { weight: [0, 999, 0], reps: [0, 999, 1], rpe: [1, 10, 0.5], rir: [0, 20, 1] };
@@ -97,7 +97,9 @@ export function view(session) {
   const client = data.clients.find(item => item.id === access.clientId);
   const filtered = access.role === 'coach' ? { ...data, clients: data.clients.map(cleanCoach) } :
     { version: data.version, clients: [clientProjection(client)],
-      agenda: visibleAgenda(data, client), resources: assignedResources(data, client), templates: [], plans: [], rmSettings: rmSettings(data.rmSettings) };
+      agenda: visibleAgenda(data, client), resources: assignedResources(data, client), templates: [], plans: [],
+      planOptions: canRequestPlanChange(client) ? (data.plans || []).filter(plan => plan.id !== client.subscription.id) : [],
+      rmSettings: rmSettings(data.rmSettings) };
   return { user: access, data: filtered, revision };
 }
 
@@ -111,6 +113,15 @@ export function updateWorkspace(session, incoming, adminEmail) {
     if (Object.hasOwn(incoming, 'adminProfile') || incoming.clients.length !== 1 || !isDeepStrictEqual(incoming.resources, assignedResources(data, client)) ||
         (!isDeepStrictEqual(incoming.agenda, visibleAgenda(data, client)) || (incoming.templates && !isDeepStrictEqual(incoming.templates, [])))) throw Error('Solo puedes editar tu ficha.');
     const updated = clientChange(client, incoming.clients[0]);
+    if (Object.hasOwn(incoming, 'planChangeRequest')) {
+      const today = billingToday();
+      const plan = data.plans?.find(item => item.id === incoming.planChangeRequest);
+      if (!plan || plan.id === client.subscription?.id || !canRequestPlanChange(client, today)) {
+        throw Error('Solo puedes solicitar otro plan durante los siete días previos o el propio día de renovación.');
+      }
+      updated.planChange = { id: randomToken(), targetPlan: plan, renewalOn: client.subscription.renewalOn,
+        requestedOn: today, reviewOn: addBillingDays(today, 1), status: 'pending' };
+    }
     next = { ...data, clients: data.clients.map(item => item.id === access.clientId ? updated : item) };
     if (client.week.status === 'active' && updated.week.status === 'submitted' && !reviewForClient(data.agenda, updated)) {
       const recurring = weeklyReview(data, updated);
@@ -156,6 +167,12 @@ export function updateWorkspace(session, incoming, adminEmail) {
     const catalog = new Map(plans.map(plan => [plan.id, plan]));
     const exercisesById = new Map((exerciseCatalog ?? starterExercises).map(exercise => [exercise.id, exercise]));
     const previous = new Map(data.clients.map(item => [item.id, item]));
+    const decision = incoming.planChangeDecision;
+    if (decision !== undefined) {
+      const pending = previous.get(decision?.clientId)?.planChange;
+      if (!pending || pending.status !== 'pending' || pending.id !== decision.id ||
+          !['approved','rejected'].includes(decision.status)) throw Error('La solicitud ya no está pendiente.');
+    }
     const emails = new Set();
     const ids = new Set();
     const clients = incoming.clients.map(({ googleSubject, ...item }) => {
@@ -178,9 +195,18 @@ export function updateWorkspace(session, incoming, adminEmail) {
         }
       }
       const bound = normalizeEmail(prior?.email) === email ? prior.googleSubject : undefined;
-      const { subscription: requested, ...profile } = item;
+      const { subscription: requested, planChange: ignoredPlanChange, ...profile } = item;
       const priorPlan = prior?.subscription;
-      const terms = requested?.id === priorPlan?.id ? priorPlan : catalog.get(requested?.id);
+      let planChange = prior?.planChange;
+      if (decision?.clientId === item.id) planChange = { ...planChange, status: decision.status, decidedOn: billingToday() };
+      const applying = planChange?.status === 'approved' && requested?.id === planChange.targetPlan.id &&
+        priorPlan?.id !== requested?.id && requested.startedOn >= planChange.renewalOn;
+      const terms = requested?.id === priorPlan?.id ? priorPlan : applying ? planChange.targetPlan : catalog.get(requested?.id);
+      if (applying) planChange = { ...planChange, status: 'applied' };
+      else if (['approved', 'pending'].includes(planChange?.status) &&
+          (requested?.id !== priorPlan?.id || requested?.renewalOn !== priorPlan?.renewalOn)) {
+        planChange = { ...planChange, status: 'superseded' };
+      }
       if (requested && !terms) throw Error('Elige un plan válido del catálogo.');
       let subscription = terms;
       if (terms && requested.startedOn !== undefined) {
@@ -192,7 +218,7 @@ export function updateWorkspace(session, incoming, adminEmail) {
         }
         subscription = { ...terms, startedOn, renewalOn, graceUntil, paymentStatus };
       }
-      return { ...profile, ...(subscription ? { subscription } : {}), email, accessEnabled: item.accessEnabled === true, ...(bound ? { googleSubject: bound } : {}) };
+      return { ...profile, ...(subscription ? { subscription } : {}), ...(planChange ? { planChange } : {}), email, accessEnabled: item.accessEnabled === true, ...(bound ? { googleSubject: bound } : {}) };
     });
     next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []), plans, rmSettings: rmSettings(incoming.rmSettings ?? data.rmSettings), ...(exerciseCatalog === undefined ? {} : { exerciseCatalog }), ...(weeklyReview === undefined ? {} : { weeklyReview }), ...(adminProfile === undefined ? {} : { adminProfile }) };
   }
