@@ -927,3 +927,39 @@
   .training-main .sets-table input[type=number] { min-height: 46px; }
   .training-main .sets-table .set-row td:nth-last-child(-n+2) { background: #eeeef0; }
 }
+.exercise-toggle { display: none; }
+
+@media (max-width: 700px) {
+  .client-shell .training-main .exercise-title { display: none; }
+  .exercise-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 52px;
+    padding: 8px 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .exercise-toggle .prescription { display: block; margin-top: 4px; }
+  .exercise-toggle-status {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    flex: none;
+    color: #376348;
+    font-size: .75rem;
+  }
+  .exercise-chevron {
+    width: 9px;
+    height: 9px;
+    margin: 0 4px 4px;
+    border: solid #8a6c38;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .exercise-toggle[aria-expanded="true"] .exercise-chevron { transform: rotate(225deg); }
+  .exercise-collapsed .exercise-body { display: none; }
+}

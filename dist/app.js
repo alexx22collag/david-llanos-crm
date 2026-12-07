@@ -273,7 +273,18 @@ function setTable(e, editable, previous) {
     '"><thead role="rowgroup"><tr role="row">' + columns + '</tr></thead><tbody role="rowgroup">' + rows + '</tbody></table>';
 }
 
-function exercise(e, editable = false, coachEdit = false, previous, showVideo = role === 'coach') {
+const exerciseExpansion = new Map();
+const exerciseComplete = exercise => exercise.sets.length > 0 && exercise.sets.every(seriesRecorded);
+const exerciseKey = (client, exercise) => JSON.stringify([client.id, client.week.number, exercise.id]);
+
+function setExerciseExpanded(button, expanded) {
+  delete button.dataset.foldWhenDone;
+  exerciseExpansion.set(button.dataset.key, expanded);
+  button.setAttribute('aria-expanded', expanded);
+  button.closest('.exercise').classList.toggle('exercise-collapsed', !expanded);
+}
+
+function exercise(e, editable = false, coachEdit = false, previous, showVideo = role === 'coach', foldKey) {
   const prescription = [e.sets.length + ' × ' + esc(e.targetReps),
     e.target !== '' && 'Objetivo ' + number(e.target) + ' kg',
     e.restSeconds ? 'Descanso ' + e.restSeconds + ' s' : esc(e.restNote)
@@ -281,8 +292,16 @@ function exercise(e, editable = false, coachEdit = false, previous, showVideo = 
   const showTable = editable || e.sets.some(hasSetLog);
   const prior = previous?.exercise;
   const video = showVideo && data.resources.find(resource => resource.id === e.videoId && resource.type === 'video');
-  return '<article class="exercise"><div class="exercise-title"><div><h3>' + esc(e.name) + '</h3>' +
+  const complete = exerciseComplete(e);
+  const expanded = !foldKey || (exerciseExpansion.get(foldKey) ?? !complete);
+  const bodyId = 'exercise-body-' + encodeURIComponent(e.id);
+  return '<article class="exercise' + (expanded ? '' : ' exercise-collapsed') + '"><div class="exercise-title"><div><h3>' + esc(e.name) + '</h3>' +
     '<div class="prescription">' + prescription + '</div></div>' + (coachEdit ? btn('Editar', 'edit-exercise', '', e.id) : '') + '</div>' +
+    (foldKey ? '<button type="button" class="exercise-toggle" data-action="toggle-exercise" data-key="' + esc(foldKey) +
+      '" aria-controls="' + bodyId + '" aria-expanded="' + expanded + '"><span><strong>' + esc(e.name) + '</strong>' +
+      '<span class="prescription">' + prescription + '</span></span><span class="exercise-toggle-status">' +
+      '<span data-exercise-complete' + (complete ? '' : ' hidden') + '>✓ Completo</span><span class="exercise-chevron" aria-hidden="true"></span></span></button>' : '') +
+    '<div class="exercise-body"' + (foldKey ? ' id="' + bodyId + '"' : '') + '>' +
     (e.coachNote ? '<p class="coach-note"><strong>Indicación del entrenador</strong><br>' + esc(e.coachNote) + '</p>' : '') +
     (video || (editable && e.restSeconds) ? '<div class="rest-control actions">' +
       (editable && e.restSeconds ? btn('Iniciar descanso', 'rest', '', e.id) : '') +
@@ -292,7 +311,7 @@ function exercise(e, editable = false, coachEdit = false, previous, showVideo = 
     (e.nextLoadLabel ? '<p class="coach-note">' + esc(e.nextLoadLabel) + '</p>' : '') + legacyLog(e.legacy) + legacyLog(prior?.legacy) +
     (editable ? '<div class="exercise-comment">' + field('comment', 'Comentario del ejercicio',
       'maxlength="600" placeholder="¿Cómo te fue?" data-exercise="' + esc(e.id) + '" data-field="comment"', e.comment) + '</div>'
-      : (e.comment ? '<p class="record"><strong>Comentario del cliente</strong><br>' + esc(e.comment) + '</p>' : '')) + '</article>';
+      : (e.comment ? '<p class="record"><strong>Comentario del cliente</strong><br>' + esc(e.comment) + '</p>' : '')) + '</div></article>';
 }
 
 function workoutLog(week) {
@@ -320,7 +339,7 @@ function training(c) {
     (days.length ? '<div class="day-tabs" aria-label="Días de entrenamiento">'+days.map(d => '<button data-action="day" data-value="'+esc(d)+'" aria-pressed="'+(d===selected)+'" class="'+
       [d === selected ? 'active' : '', completed.has(d) ? 'day-completed' : ''].filter(Boolean).join(' ')+'">'+esc(d)+
       (completed.has(d) ? ' <span aria-label="completado">✓</span>' : '')+'</button>').join('')+'</div><div>'+
-      w.exercises.filter(e => e.day === selected).map(e => exercise({ ...e, skippedAtClose: w.skippedAtClose?.[e.id] }, dayEditable, coachEdit, dayEditable ? previousExercise(c.history, e) : undefined, true)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
+      w.exercises.filter(e => e.day === selected).map(e => exercise({ ...e, skippedAtClose: w.skippedAtClose?.[e.id] }, dayEditable, coachEdit, dayEditable ? previousExercise(c.history, e) : undefined, true, role === 'client' ? exerciseKey(c, e) : undefined)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
     '<aside class="training-aside"><div class="week-banner"><div class="training-progress-heading"><h2>Semana '+w.number+'</h2><span data-progress-percent>'+percent+'%</span></div><p data-series-progress>'+text+'</p><div class="progress" role="progressbar" aria-label="Series completadas" aria-valuenow="'+percent+'"><span style="width:'+percent+'%"></span></div></div>'+
     '<section class="card"><h2>Objetivo</h2><p class="muted">'+esc(c.goal || 'Pendiente de definir')+'</p>'+btn(editable ? 'Mandar a revisar' : 'Ver revisión','view','',4)+'</section></aside></div>';
 }
@@ -926,6 +945,11 @@ document.addEventListener('toggle', event => {
     managementOpen = event.target.open;
   }
 }, true);
+document.addEventListener('focusout', event => {
+  const article = event.target.closest('.exercise');
+  const button = article?.querySelector('[data-fold-when-done]');
+  if (button && !article.contains(event.relatedTarget)) setExerciseExpanded(button, false);
+});
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
   const popup = app.querySelector('.notice-menu[open], .account-menu[open], .metric-picker[open]');
@@ -953,6 +977,9 @@ document.addEventListener('click', async event => {
   const {action,value} = button.dataset;
   const c = client();
   switch (action) {
+    case 'toggle-exercise':
+      setExerciseExpanded(button, button.getAttribute('aria-expanded') !== 'true');
+      break;
     case 'email-login':
       showEmailLogin();
       break;
@@ -1401,11 +1428,28 @@ async function saveSeries(key, edit) {
     return;
   }
   if (!saved || !edit.el.isConnected) return;
-  const exercise = client()?.week.exercises.find(item => item.id === edit.exercise);
-  if (exercise && completedDays(client().week).has(exercise.day)) {
+  const c = client();
+  const exercise = c?.week.exercises.find(item => item.id === edit.exercise);
+  const toggle = edit.el.closest('.exercise')?.querySelector('.exercise-toggle');
+  let folded = false;
+  if (exercise && toggle) {
+    const indicator = toggle.querySelector('[data-exercise-complete]');
+    const complete = exerciseComplete(exercise);
+    if (complete && indicator.hidden) {
+      folded = compactSidebar() && (document.activeElement !== edit.el || completedDays(c.week).has(exercise.day));
+      if (compactSidebar() && !folded) toggle.dataset.foldWhenDone = '';
+      else setExerciseExpanded(toggle, false);
+    }
+    if (!complete) delete toggle.dataset.foldWhenDone;
+    indicator.hidden = !complete;
+  }
+  if (exercise && completedDays(c.week).has(exercise.day)) {
     const exerciseDay = exercise.day;
     render();
-    [...app.querySelectorAll('[data-action="day"]')].find(item => item.dataset.value === exerciseDay)?.focus({ preventScroll: true });
+    const nextFocus = folded
+      ? [...app.querySelectorAll('.exercise-toggle')].find(item => item.dataset.key === exerciseKey(c, exercise))
+      : [...app.querySelectorAll('[data-action="day"]')].find(item => item.dataset.value === exerciseDay);
+    nextFocus?.focus({ preventScroll: true });
     notify('Día completado.');
     return;
   }
