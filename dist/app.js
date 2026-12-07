@@ -186,7 +186,10 @@ function calendarPanel() {
   ].map(([short, full]) => '<span aria-label="' + full + '">' + short + '</span>').join('');
   return '<div class="grid agenda-grid"><section class="card glass-panel calendar-card" aria-label="Calendario">' +
     '<div class="card-head"><h2 class="calendar-month">' + monthName(agendaDate) + '</h2><div class="actions">' +
-    btn('Anterior', 'agenda-month', '', -1) + btn('Hoy', 'agenda-today') + btn('Siguiente', 'agenda-month', '', 1) + '</div></div>' +
+    '<button type="button" class="btn calendar-arrow" data-action="agenda-month" data-value="-1" aria-label="Mes anterior">' +
+    '<span aria-hidden="true">&lsaquo;</span></button>' + btn('Hoy', 'agenda-today') +
+    '<button type="button" class="btn calendar-arrow" data-action="agenda-month" data-value="1" aria-label="Mes siguiente">' +
+    '<span aria-hidden="true">&rsaquo;</span></button></div></div>' +
     '<div class="calendar-weekdays">' + weekdayLabels + '</div><div class="calendar-days">' + dayCells + '</div></section>' +
     '<section class="card glass-panel agenda-date-card"><div class="card-head agenda-day-header">' +
     '<span class="agenda-date-number" aria-hidden="true">' + Number(agendaDate.slice(-2)) + '</span>' +

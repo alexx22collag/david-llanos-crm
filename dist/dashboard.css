@@ -303,6 +303,11 @@
 
 .agenda-toolbar { display: flex; justify-content: flex-end; margin-bottom: 16px; }
 .agenda-toolbar label { width: min(100%, 214px); }
+.calendar-arrow {
+  width: 44px;
+  padding-inline: 0;
+  font: 600 1.65rem/1 system-ui, sans-serif;
+}
 .dashboard .agenda-entry.completed { border-left-color: #5c7b62; }
 .record-nav, .workspace-filters { display: flex; gap: 6px; flex-wrap: wrap; }
 .record-nav {
