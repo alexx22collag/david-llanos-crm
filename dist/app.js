@@ -610,6 +610,12 @@ function exerciseCatalogPage() {
     }).join('') + '</div>';
 }
 const coachPages = { home: 'Inicio', agenda: 'Agenda', clients: 'Clientes', reviews: 'Revisiones', templates: 'Rutinas', exercises: 'Ejercicios', plans: 'Tarifas', resources: 'Recursos' };
+const coachIcons = {
+  home: '<path d="m3 10 9-7 9 7M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 21v-6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v6"/>',
+  agenda: '<path d="M11 21H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v2M7 3v4m10-4v4M3 10h18"/><circle cx="17.5" cy="17.5" r="4.25"/><path d="M17.5 15.5v2.2l1.5 1"/>',
+  clients: '<circle cx="9" cy="8" r="3"/><path d="M2.5 20v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1m.5-15a3 3 0 0 1 0 6m5.5 9v-1a5 5 0 0 0-3.5-4.8"/>',
+  reviews: '<rect x="3.5" y="3" width="12" height="15" rx="2"/><path d="M15.5 6H18a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-1m-.5-7 2 2 3.5-4"/>'
+};
 
 const managementPages = ['templates', 'exercises', 'plans', 'resources'];
 const compactSidebar = () => window.matchMedia('(max-width: 700px)').matches;
@@ -690,7 +696,7 @@ function render() {
     ? '<nav class="record-nav" aria-label="Ficha del cliente">' + navButton('Ficha','profile') + sections.slice(0, 5).map(navButton).join('') + '</nav>' : '';
   const navigation = role === 'coach'
     ? Object.entries(coachPages).filter(([value]) => !managementPages.includes(value))
-      .map(([value, label]) => navButton(label, value, view === value || (value === 'clients' && inClient), value)).join('') +
+      .map(([value, label]) => navButton(label, value, view === value || (value === 'clients' && inClient), coachIcons[value])).join('') +
       managementNav()
     : clientNavigation();
   const breadcrumb = isManagement ? coachPages[view] : isProfile ? esc(c.name) :
@@ -719,7 +725,8 @@ function render() {
 function navButton(label,value, current, icon = '') {
   const active = typeof current === 'boolean' ? current : String(value) === view;
   return '<button type="button" class="'+(active?'active':'')+'" '+(active?'aria-current="page" ':'')+'data-action="view" data-value="'+value+'">'+
-    (icon ? '<span class="workspace-icon icon-' + icon + '" aria-hidden="true"></span>' : '') + label + '</button>';
+    (icon ? '<svg class="workspace-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      icon + '</svg>' : '') + label + '</button>';
 }
 function dialog(title, body, kind, label = 'Guardar', id = '') {
   modal.innerHTML = '<form data-form="'+kind+'" data-id="'+esc(id)+'"><h2 id="dialog-title">'+title+'</h2><div class="form-grid">'+body+'</div><div class="modal-actions">'+btn(label?'Cancelar':'Cerrar','close')+(label?'<button class="btn primary">'+label+'</button>':'')+'</div></form>';

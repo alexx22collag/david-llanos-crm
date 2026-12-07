@@ -238,18 +238,7 @@
 .dashboard-shell .sidebar-foot small { display: block; margin-top: 6px; color: #a8aeba; line-height: 1.35; overflow-wrap: anywhere; }
 .sidebar-foot small { overflow-wrap: anywhere; }
 .dashboard-shell .sidebar-foot strong { color: #e4e4e5; font-size: .85rem; }
-.workspace-icon { position: relative; width: 19px; height: 19px; flex: 0 0 19px; color: currentColor; opacity: .85; }
-.workspace-icon::before, .workspace-icon::after { content: ''; position: absolute; }
-.icon-home::before { inset: 7px 3px 1px; border: 1.5px solid; border-top: 0; border-radius: 2px; }
-.icon-home::after { width: 10px; height: 10px; left: 4px; top: 3px; border-left: 1.5px solid; border-top: 1.5px solid; transform: rotate(45deg); }
-.icon-agenda::before { inset: 3px 1px 1px; border: 1.5px solid; border-radius: 3px; }
-.icon-agenda::after { inset: 7px 3px auto; height: 1.5px; background: currentColor; box-shadow: 0 4px #b89b6570; }
-.icon-clients::before { width: 7px; height: 7px; border: 1.5px solid; border-radius: 50%; top: 1px; left: 6px; }
-.icon-clients::after { inset: 10px 2px 1px; border: 1.5px solid; border-radius: 7px 7px 3px 3px; }
-.icon-reviews::before { inset: 2px 3px 1px; border: 1.5px solid; border-radius: 3px; }
-.icon-reviews::after { width: 7px; height: 4px; left: 6px; top: 7px; border-left: 1.5px solid; border-bottom: 1.5px solid; transform: rotate(-45deg); }
-.icon-resources::before { inset: 3px 2px 1px; border: 1.5px solid; border-radius: 3px; }
-.icon-resources::after { inset: 6px 6px auto; height: 1.5px; background: currentColor; box-shadow: 0 4px currentColor; }
+.workspace-icon { width: 20px; height: 20px; flex: 0 0 20px; }
 
 .hero-metrics .stat { border-radius: 9px; }
 .hero-metrics .stat > * { display: block; }
