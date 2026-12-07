@@ -143,24 +143,24 @@ export function reviewInbox({ data, ui, filter }) {
   const counts = {
     incomplete: incomplete.length,
     submitted: data.clients.filter(c => c.week.status === 'submitted').length,
-    approved: data.clients.filter(c => c.week.status === 'approved').length,
-    archived: data.clients.reduce((sum, c) => sum + c.history.length, 0)
+    approved: data.clients.filter(c => c.week.status === 'approved').length
   };
-  const filters = Object.fromEntries(Object.entries(inboxFilters).map(([key, label]) => [key, label + ' · ' + counts[key]]));
-  const entries = filter === 'archived'
-    ? data.clients.flatMap(client => client.history.map((week, index) => ({ client, week, index })))
-      .sort((a, b) => (b.week.archivedAt || '').localeCompare(a.week.archivedAt || ''))
-    : (filter === 'incomplete' ? incomplete : data.clients.filter(client => client.week.status === filter))
+  const filters = Object.fromEntries(Object.entries(inboxFilters).map(([key, label]) =>
+    [key, counts[key] === undefined ? label : label + ' · ' + counts[key]]));
+  const entries = (filter === 'incomplete' ? incomplete : data.clients.filter(client => client.week.status === filter))
       .map(client => ({ client, week: client.week }))
       .sort((a, b) => (a.week.submittedAt || '').localeCompare(b.week.submittedAt || ''));
-  const rows = entries.map(({ client, week, index }) => {
-    const stamp = filter === 'archived' ? week.archivedAt : week.submittedAt;
+  const rows = filter === 'archived'
+    ? [...data.clients].sort((a, b) => a.name.localeCompare(b.name, 'es')).map(client =>
+      '<button class="history" data-action="open-history" data-value="' + esc(client.id) + '"><strong>' +
+      esc(client.name) + '</strong><span>Ver historial</span></button>').join('')
+    : entries.map(({ client, week }) => {
+    const stamp = week.submittedAt;
     const appointment = filter === 'incomplete' ? reviewForClient(data.agenda, client) || weeklyReview(data, client) : null;
-    return '<button class="inbox-row" data-action="' + (index === undefined ? 'open-review' : 'review-history') +
-      '" data-value="' + esc(client.id) + '"' + (index === undefined ? '' : ' data-index="' + index + '"') + '>' +
+    return '<button class="inbox-row" data-action="open-review" data-value="' + esc(client.id) + '">' +
       '<span><strong>' + esc(client.name) + '</strong><small>Semana ' + week.number +
       (stamp ? ' · ' + date(stamp) : appointment ? ' · Revisión ' + date(appointment.date) + ' a las ' + esc(appointment.time) : '') + '</small></span><span>' + progress(week).text + '</span>' +
-      '<span class="badge">' + (filter === 'archived' ? 'Archivada' : filter === 'approved' ? 'Aprobada' : filter === 'incomplete' ? 'Incompleta' : 'Enviada') + '</span></button>';
+      '<span class="badge">' + (filter === 'approved' ? 'Aprobada' : filter === 'incomplete' ? 'Incompleta' : 'Enviada') + '</span></button>';
   }).join('');
   return head('Seguimiento semanal', 'Revisiones', 'Revisa las semanas enviadas o incompletas y archiva las ya revisadas.') +
     '<section class="card glass-panel">' + controls(filters, filter, 'review-filter', btn) +
@@ -183,6 +183,7 @@ export function clientProfile({ client, data, ui, signedIn, googleLoginEnabled }
     btn('Ver rutina', 'view', '', '0') +
     (canAssignTemplate(client) ? btn('Asignar plantilla', 'assign-client-template', client.week.exercises.length ? '' : 'primary') : '') +
     btn('Revisión semanal', 'view', '', '4') +
+    btn('Ver historial', 'open-history', '', client.id) +
     btn('Revisar mañana','review-tomorrow','',client.id) + '</div></section>' +
     '<section class="card glass-panel"><h2>Próxima cita</h2>' +
     (next ? eventItem(next, true) : '<p class="muted">Aún no hay citas programadas.</p>') + '</section></div>' +

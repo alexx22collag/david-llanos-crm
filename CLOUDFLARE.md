@@ -45,3 +45,9 @@ El Preview llamado prueba tiene su propia D1 (dltraining-db-preview) y su propio
 - URL: https://prueba-dl-training.alex22collagdev.workers.dev
 - La contraseña del administrador de pruebas se guarda en el archivo local ignorado por Git .local/cloudflare-preview-admin.txt. El Worker solo recibe su hash como secreto.
 - Para actualizar el mismo Preview desde una sesión de Wrangler autorizada, utiliza el mismo nombre (prueba) y conserva el origen y los secretos del Preview.
+
+## Historial y retención de citas
+
+Aplica `0002_training_history.sql` antes de desplegar esta versión en cada entorno. La migración mueve las semanas archivadas que ya existen a D1 y conserva el orden. Para el Preview usa su propia base `dltraining-db-preview`.
+
+El panel carga el historial por cliente al pulsar **Ver historial**. Al elegir una semana, pide su detalle. La agenda conserva cada cita hasta que se cumplen 60 días naturales desde su fecha, en horario de Madrid. El Worker elimina las citas vencidas al consultar la sesión o guardar cambios. El despliegue principal también configura una limpieza diaria a las 03:15 UTC.

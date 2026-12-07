@@ -1,5 +1,5 @@
 import { addBillingDays, billingToday, canRequestPlanChange, validBillingDate } from './dist/membership.js';
-import { reviewForClient, weeklyReview } from './dist/agenda.js';
+import { retainedAgenda, reviewForClient, weeklyReview } from './dist/agenda.js';
 import { hasSetLog, muscleGroups, planPeriods, rmSettings, starterExercises, weekComplete, sealManualWeek, completedDays, measurementFields, hasMeasurement, seriesRecorded, routineProgress } from './dist/model.js';
 import { applyStateChanges } from './dist/state-changes.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -235,5 +235,5 @@ export function updateWorkspace(session, incoming, adminEmail, now = new Date())
     });
     next = { version: 1, clients, agenda: incoming.agenda, resources: incoming.resources, templates: Array.isArray(incoming.templates) ? incoming.templates : (data.templates || []), plans, rmSettings: rmSettings(incoming.rmSettings ?? data.rmSettings), ...(exerciseCatalog === undefined ? {} : { exerciseCatalog }), ...(weeklyReview === undefined ? {} : { weeklyReview }), ...(adminProfile === undefined ? {} : { adminProfile }) };
   }
-  return next;
+  return { ...next, agenda: retainedAgenda(next.agenda, now) };
 }

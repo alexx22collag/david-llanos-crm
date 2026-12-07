@@ -100,6 +100,9 @@ async function serveVideo(request, url, env, store, secure) {
 }
 
 export default {
+  async scheduled(_event, env) {
+    await d1Store(env.DB).cleanAgenda();
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
@@ -114,6 +117,18 @@ export default {
     }
     try {
       const store = d1Store(env.DB, adminEmail, env.CRM_ADMIN_PASSWORD_HASH);
+      if (url.pathname === '/api/training-history' && request.method === 'GET') {
+        const clientId = url.searchParams.get('client');
+        const entry = url.searchParams.get('entry');
+        if (!clientId || (entry !== null && !/^-?\d{1,15}$/.test(entry))) {
+          return json({ error: 'Solicitud de historial no válida.' }, 400);
+        }
+        const cookieName = secure ? '__Host-dl-session' : 'dl-session';
+        const token = (request.headers.get('Cookie') || '').split(';').map(part => part.trim())
+          .find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
+        const { status, ...history } = await store.history(token, clientId, entry, url.searchParams.has('previous'));
+        return json(status === 200 ? history : { error: 'No se pudo consultar el historial.' }, status);
+      }
       if (url.pathname === '/api/videos' || url.pathname.startsWith('/api/videos/')) {
         return await serveVideo(request, url, env, store, secure);
       }

@@ -5,6 +5,7 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
+  "triggers": { "crons": ["15 3 * * *"] },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

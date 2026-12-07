@@ -45,6 +45,7 @@ let liveAgenda;
 let noticesOpen = false;
 const dirtyForms = new WeakSet();
 const unsavedSeries = new Map();
+let previousTraining;
 let emailLoginEnabled = false;
 let googleLoginEnabled = true;
 let emailLoginToken = '';
@@ -239,6 +240,15 @@ const setFields = [
   { name: 'rir', heading: 'RIR', label: 'RIR', min: 0, max: 20, step: 1, mode: 'numeric' }
 ];
 
+function seriesReference(prior, n) {
+  const reference = prior && hasSetLog(prior) ? [
+    prior.weight !== '' && number(prior.weight) + ' kg',
+    prior.reps !== '' && number(prior.reps) + ' rep.',
+    prior.rir !== '' && 'RIR ' + number(prior.rir)
+  ].filter(Boolean).join(' · ') : '';
+  return reference ? '<tr class="set-reference" role="row"><td colspan="6" role="cell">Anterior, serie ' + n + ': ' + reference + '</td></tr>' : '';
+}
+
 function setTable(e, editable, previous) {
   const columns = '<th scope="col" role="columnheader">Serie</th>' +
     setFields.map(({ heading, label }) => '<th scope="col" role="columnheader" aria-label="' + label + '">' + heading + '</th>').join('') +
@@ -246,12 +256,6 @@ function setTable(e, editable, previous) {
   const rows = e.sets.map((set, index) => {
     const n = index + 1;
     const attrs = ' data-exercise="' + esc(e.id) + '" data-set="' + index + '"';
-    const prior = previous?.sets[index];
-    const reference = prior && hasSetLog(prior) ? [
-      prior.weight !== '' && number(prior.weight) + ' kg',
-      prior.reps !== '' && number(prior.reps) + ' rep.',
-      prior.rir !== '' && 'RIR ' + number(prior.rir)
-    ].filter(Boolean).join(' · ') : '';
     const rowHeader = '<th scope="row" role="rowheader"><span class="set-cell-label" aria-hidden="true">Serie </span>' + n + '</th>';
     const cell = (heading, value) => '<td role="cell"><span class="set-cell-label" aria-hidden="true">' + heading + '</span>' + value + '</td>';
     const values = setFields.map(({ name, heading, label, min, max, step, mode }) => {
@@ -267,7 +271,7 @@ function setTable(e, editable, previous) {
     const done = '<span data-set-done' + (set.done && !skipped ? ' class="set-done"' : '') + '>' + marker + '</span>';
     const rm = estimatedRM(set, data.rmSettings);
     return '<tr class="set-row" role="row">' + rowHeader + values + cell('1RM est.', '<span data-estimated-rm>' + (rm == null ? '—' : number(rm) + ' kg') + '</span>') + cell('Hecha', done) + '</tr>' +
-      (reference ? '<tr class="set-reference" role="row"><td colspan="6" role="cell">Anterior, serie ' + n + ': ' + reference + '</td></tr>' : '');
+      seriesReference(previous?.sets[index], n);
   }).join('');
   return '<table class="sets-table" role="table" aria-label="Series de ' + esc(e.name) +
     '"><thead role="rowgroup"><tr role="row">' + columns + '</tr></thead><tbody role="rowgroup">' + rows + '</tbody></table>';
@@ -306,7 +310,7 @@ function exercise(e, editable = false, coachEdit = false, previous, showVideo = 
     (video || (editable && e.restSeconds) ? '<div class="rest-control actions">' +
       (editable && e.restSeconds ? btn('Iniciar descanso', 'rest', '', e.id) : '') +
       (video ? external('Ver técnica', video.link) : '') + '</div>' : '') +
-    (prior ? '<p class="footer-note prior-title">Último registro de este ejercicio · Semana ' + previous.week + '</p>' : '') +
+    (prior ? priorTitle(previous) : editable && authMode === 'cloudflare' ? '<div data-prior-exercise="' + esc(e.id) + '"></div>' : '') +
     (showTable ? setTable(e, editable, prior) : '<p class="footer-note record">Sin registros por serie.</p>') +
     (e.nextLoadLabel ? '<p class="coach-note">' + esc(e.nextLoadLabel) + '</p>' : '') + legacyLog(e.legacy) + legacyLog(prior?.legacy) +
     (editable ? '<div class="exercise-comment">' + field('comment', 'Comentario del ejercicio',
@@ -339,7 +343,7 @@ function training(c) {
     (days.length ? '<div class="day-tabs" aria-label="Días de entrenamiento">'+days.map(d => '<button data-action="day" data-value="'+esc(d)+'" aria-pressed="'+(d===selected)+'" class="'+
       [d === selected ? 'active' : '', completed.has(d) ? 'day-completed' : ''].filter(Boolean).join(' ')+'">'+esc(d)+
       (completed.has(d) ? ' <span aria-label="completado">✓</span>' : '')+'</button>').join('')+'</div><div>'+
-      w.exercises.filter(e => e.day === selected).map(e => exercise({ ...e, skippedAtClose: w.skippedAtClose?.[e.id] }, dayEditable, coachEdit, dayEditable ? previousExercise(c.history, e) : undefined, true, role === 'client' ? exerciseKey(c, e) : undefined)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
+      w.exercises.filter(e => e.day === selected).map(e => exercise({ ...e, skippedAtClose: w.skippedAtClose?.[e.id] }, dayEditable, coachEdit, dayEditable && authMode !== 'cloudflare' ? previousExercise(c.history, e) : undefined, true, role === 'client' ? exerciseKey(c, e) : undefined)).join('')+'</div>' : empty('Aún no hay ejercicios asignados.'))+'</section></div>'+
     '<aside class="training-aside"><div class="week-banner"><div class="training-progress-heading"><h2>Semana '+w.number+'</h2><span data-progress-percent>'+percent+'%</span></div><p data-series-progress>'+text+'</p><div class="progress" role="progressbar" aria-label="Series completadas" aria-valuenow="'+percent+'"><span style="width:'+percent+'%"></span></div></div>'+
     '<section class="card"><h2>Objetivo</h2><p class="muted">'+esc(c.goal || 'Pendiente de definir')+'</p>'+btn(editable ? 'Mandar a revisar' : 'Ver revisión','view','',4)+'</section></aside></div>';
 }
@@ -402,7 +406,7 @@ function review(c) {
       (role === 'coach' && w.status === 'approved' ? '<div class="actions">'+btn('Archivar y abrir nueva semana','archive','primary')+'</div>' : ''))+'</section>'+
     '<section class="card"><h2>Registro de entrenamiento</h2><p class="muted">'+weeklyProgress(w).text+'</p>'+
     (role === 'coach' && (w.status === 'submitted' || forced) ? reviewDecisions(w) : (workoutLog(w) || empty('Semana sin ejercicios.')))+'</section></div>'+
-    '<aside>' + reviewSchedule(c) + '<section class="card"><h2>Historial</h2>'+(c.history.map((h,index) => '<button class="history" data-action="history" data-value="'+index+'"><strong>Semana '+h.number+'</strong><span class="muted">'+date(h.archivedAt)+'</span></button>').join('') || '<p class="muted">Las semanas archivadas aparecerán aquí.</p>')+'</section></aside></div>';
+    '<aside>' + reviewSchedule(c) + '<section class="card"><h2>Historial</h2>' + btn('Ver historial', 'open-history', '', c.id) + '</section></aside></div>';
 }
 function adherenceSummary(week) {
   const { done, total, percent } = routineProgress(week);
@@ -707,6 +711,7 @@ function render() {
     if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = Math.max(0, active.offsetLeft - nav.offsetLeft - 12);
   }
   updateRest();
+  if (authMode === 'cloudflare' && role === 'client' && index === 0) void loadPreviousTraining(c);
 }
 function navButton(label,value, current, icon = '') {
   const active = typeof current === 'boolean' ? current : String(value) === view;
@@ -896,9 +901,68 @@ async function showInvitation(item) {
   invitationDialog(item, await issueCredential(item));
 }
 
-function historyDialog(week) {
+async function requestHistory(clientId, params = {}) {
+  const search = new URLSearchParams({ client: clientId, ...params });
+  const response = await fetch('/api/training-history?' + search, { signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw Error('No se pudo cargar el historial. Vuelve a intentarlo.');
+  return response.json();
+}
+
+function priorTitle(record) {
+  return '<p class="footer-note prior-title">Último registro de este ejercicio · Semana ' + esc(record.week) + '</p>';
+}
+
+async function loadPreviousTraining(member) {
+  if (!app.querySelector('[data-prior-exercise]')) return;
+  const key = JSON.stringify([member.id, member.week.number, member.week.exercises.map(({ id, planId, day, name }) => [id, planId, day, name])]);
+  if (previousTraining?.key !== key) previousTraining = { key, request: requestHistory(member.id, { previous: '1' }) };
+  const lookup = previousTraining;
+  try {
+    const { previous } = await lookup.request;
+    if (previousTraining !== lookup || client()?.id !== member.id || client().week.number !== member.week.number || view !== '0') return;
+    for (const slot of app.querySelectorAll('[data-prior-exercise]')) {
+      const record = Object.hasOwn(previous, slot.dataset.priorExercise) && previous[slot.dataset.priorExercise];
+      if (!record) continue;
+      const body = slot.closest('.exercise-body');
+      [...body.querySelectorAll('.set-row')].forEach((row, index) => {
+        row.insertAdjacentHTML('afterend', seriesReference(record.exercise.sets[index], index + 1));
+      });
+      slot.outerHTML = priorTitle(record) + legacyLog(record.exercise.legacy);
+    }
+  } catch {
+    if (previousTraining === lookup) previousTraining = undefined;
+  }
+}
+
+async function showHistory(member, entry) {
+  if (!member) return;
+  dialog('Historial de ' + esc(member.name), '<p class="full" role="status">Cargando historial…</p>', 'history', '');
+  const loading = modal.firstElementChild;
+  try {
+    const result = authMode === 'cloudflare' ? await requestHistory(member.id, entry === undefined ? {} : { entry }) :
+      (entry === undefined ? { weeks: member.history.map((week, position) => ({ ...week, position })) } : { week: member.history[Number(entry)] });
+    if (!modal.open || modal.firstElementChild !== loading) return;
+    if (entry !== undefined) {
+      if (!result.week) throw Error('Esa semana ya no está disponible.');
+      historyDialog(result.week, member.id);
+      return;
+    }
+    const items = result.weeks.map(week => '<button type="button" class="history" data-action="history-entry" data-value="' +
+      esc(member.id) + '" data-entry="' + esc(week.position) + '"><strong>Semana ' + esc(week.number) + '</strong>' +
+      (week.archivedAt ? '<span class="muted">' + date(week.archivedAt) + '</span>' : '') + '</button>').join('');
+    dialog('Historial de ' + esc(member.name), '<div class="full">' +
+      (items || '<p class="muted">Todavía no hay semanas archivadas.</p>') + '</div>', 'history', '');
+  } catch (error) {
+    if (!modal.open || modal.firstElementChild !== loading) return;
+    dialog('Historial de ' + esc(member.name), '<div class="full"><p role="status">' + esc(error.message) +
+      '</p>' + btn('Volver a intentar', 'open-history', '', member.id) + '</div>', 'history', '');
+  }
+}
+
+function historyDialog(week, memberId) {
   dialog('Semana ' + week.number,
-    '<div class="full">' + readReview(week) + '<h3>Entrenamiento</h3>' + workoutLog(week) + '</div>', 'history', '');
+    '<div class="full">' + btn('Volver al historial', 'open-history', '', memberId) +
+    readReview(week) + '<h3>Entrenamiento</h3>' + workoutLog(week) + '</div>', 'history', '');
 }
 
 function refreshAgenda(animated = true) {
@@ -1063,10 +1127,10 @@ document.addEventListener('click', async event => {
       reviewFilter = value;
       navigate('reviews');
       break;
-    case 'review-history': {
-      const owner = data.clients.find(item => item.id === value);
-      const week = owner?.history[Number(button.dataset.index)];
-      if (week) historyDialog(week);
+    case 'open-history':
+    case 'history-entry': {
+      const member = data.clients.find(item => item.id === value);
+      await showHistory(member, action === 'history-entry' ? button.dataset.entry : undefined);
       break;
     }
     case 'open-agenda-day':
@@ -1394,11 +1458,6 @@ document.addEventListener('click', async event => {
     case 'archive':
       dialog('Archivar semana '+c.week.number,'<p class="full">La revisión y los registros quedarán en el historial. La próxima semana mantendrá los ejercicios y empezará con los registros en blanco.</p>','archive','Archivar y continuar');
       break;
-    case 'history': {
-      const w = c.history[Number(value)];
-      historyDialog(w);
-      break;
-    }
   }
 });
 async function saveSeries(key, edit) {

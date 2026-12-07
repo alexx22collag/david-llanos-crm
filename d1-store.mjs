@@ -1,5 +1,7 @@
 import { getAccess, normalizeEmail, randomToken, tokenHash } from './auth.mjs';
 import { updateWorkspace, view } from './workspace-state.mjs';
+import { retainedAgenda } from './dist/agenda.js';
+import { previousExercise } from './dist/model.js';
 
 export function d1Store(db, adminEmail, adminHash) {
   function query(sql, ...params) {
@@ -9,7 +11,28 @@ export function d1Store(db, adminEmail, adminHash) {
     const { results } = await query(
       'SELECT revision, data FROM workspace CROSS JOIN workspace_parts WHERE id=1 ORDER BY part'
     ).all();
-    return { data: JSON.parse(results.map(row => row.data).join('')), revision: results[0].revision };
+    const parts = results.map(row => row.data);
+    return { data: JSON.parse(parts.join('')), parts, revision: results[0].revision };
+  }
+  const split = value => JSON.stringify(value).match(/[\s\S]{1,24000}/gu);
+  const guard = 'EXISTS (SELECT 1 FROM workspace WHERE revision=?)';
+  const advance = revision => query('UPDATE workspace SET revision=revision+1 WHERE revision=?', revision);
+  function workspaceStatements(current, next) {
+    const parts = split(next);
+    const previous = current.parts;
+    return [
+      query('DELETE FROM workspace_parts WHERE part>=? AND ' + guard, parts.length, current.revision),
+      ...parts.flatMap((data, index) => data === previous[index] ? [] : [query(
+        'INSERT OR REPLACE INTO workspace_parts SELECT ?, ? WHERE ' + guard, index, data, current.revision
+      )])
+    ];
+  }
+  async function expireAgenda(current) {
+    const agenda = retainedAgenda(current.data.agenda);
+    if (agenda.length === current.data.agenda.length) return current;
+    const data = { ...current.data, agenda };
+    const results = await db.batch([...workspaceStatements(current, data), advance(current.revision)]);
+    return results.at(-1).meta.changes ? { data, revision: current.revision + 1 } : current;
   }
   async function credential(email) {
     email = normalizeEmail(email);
@@ -61,7 +84,44 @@ export function d1Store(db, adminEmail, adminHash) {
       if (session?.access.passwordChange) {
         return { user: session.access, passwordChange: true, revision: session.revision };
       }
-      return session ? view(session) : null;
+      return session ? view({ ...session, ...await expireAgenda(session) }) : null;
+    },
+    async cleanAgenda() {
+      await expireAgenda(await snapshot());
+    },
+    async history(token, clientId, entry, previous) {
+      const session = await sessionFor(token);
+      if (!session) return { status: 401 };
+      if (session.access.passwordChange) return { status: 403 };
+      if (session.access.role !== 'coach' && session.access.clientId !== clientId) return { status: 404 };
+      const client = session.data.clients.find(item => item.id === clientId);
+      if (!client) return { status: 404 };
+      if (previous) {
+        const found = Object.create(null);
+        let pending = client.week.exercises;
+        let cursor = Number.MIN_SAFE_INTEGER;
+        while (pending.length) {
+          const { results } = await query(`SELECT position, data FROM training_history
+            WHERE client_id=? AND position>? ORDER BY position LIMIT 8`, clientId, cursor).all();
+          const weeks = results.map(row => JSON.parse(row.data));
+          pending = pending.filter(exercise => {
+            const record = previousExercise(weeks, exercise);
+            if (record) found[exercise.id] = record;
+            return !record;
+          });
+          if (results.length < 8) break;
+          cursor = results.at(-1).position;
+        }
+        return { status: 200, previous: found };
+      }
+      if (entry !== null) {
+        const row = await query('SELECT data FROM training_history WHERE client_id=? AND position=?', clientId, entry).first();
+        return row ? { status: 200, week: JSON.parse(row.data) } : { status: 404 };
+      }
+      const { results } = await query(`SELECT position, json_extract(data, '$.number') AS number,
+        json_extract(data, '$.archivedAt') AS archivedAt
+        FROM training_history WHERE client_id=? ORDER BY position`, clientId).all();
+      return { status: 200, weeks: results };
     },
     async issuePassword(email, age, verifiedHash) {
       const current = await snapshot();
@@ -123,16 +183,25 @@ export function d1Store(db, adminEmail, adminHash) {
       if (session.access.passwordChange) return { status: 403 };
       if (session.revision !== expectedRevision) return { status: 409 };
       const next = updateWorkspace(session, incoming, adminEmail);
-      const split = value => JSON.stringify(value).match(/[\s\S]{1,24000}/gu);
-      const parts = split(next);
-      const previousParts = split(session.data);
-      const guard = 'EXISTS (SELECT 1 FROM workspace WHERE revision=?)';
-      const statements = [
-        query('DELETE FROM workspace_parts WHERE part>=? AND ' + guard, parts.length, expectedRevision),
-        ...parts.flatMap((data, index) => data === previousParts[index] ? [] : [query(
-          'INSERT OR REPLACE INTO workspace_parts SELECT ?, ? WHERE ' + guard, index, data, expectedRevision
-        )])
-      ];
+      const statements = [];
+      if (session.access.role === 'coach') {
+        const clientIds = new Set(next.clients.map(client => client.id));
+        for (const client of session.data.clients) {
+          if (!clientIds.has(client.id)) statements.push(query(
+            'DELETE FROM training_history WHERE client_id=? AND ' + guard, client.id, expectedRevision
+          ));
+        }
+        for (const client of next.clients) {
+          if (client.history[0]?.archivedAt) client.lastArchivedAt = client.history[0].archivedAt;
+          for (const week of [...client.history].reverse()) statements.push(query(
+            `INSERT INTO training_history SELECT ?, COALESCE(
+              (SELECT MIN(position) FROM training_history WHERE client_id=?), 0
+            ) - 1, ? WHERE ` + guard, client.id, client.id, JSON.stringify(week), expectedRevision
+          ));
+          client.history = [];
+        }
+      }
+      statements.push(...workspaceStatements(session, next));
       // Each part ends at a Unicode code point boundary.
       if (session.access.role === 'coach') {
         const suspended = next.clients.filter(item => item.subscription?.paymentStatus === 'unpaid').map(item => item.email);
@@ -145,7 +214,7 @@ export function d1Store(db, adminEmail, adminHash) {
           AND json_extract(client.value, '$.email')=credentials.email)`,
           expectedRevision, JSON.stringify(next.clients.filter(client => client.accessEnabled).map(({ id, email }) => ({ id, email })))));
       }
-      statements.push(query('UPDATE workspace SET revision=revision+1 WHERE revision=?', expectedRevision));
+      statements.push(advance(expectedRevision));
       const results = await db.batch(statements);
       return results.at(-1).meta.changes
         ? { status: 200, ...view({ data: next, access: session.access, revision: expectedRevision + 1 }) }
